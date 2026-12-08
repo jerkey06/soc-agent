@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint, dependencias y pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12" # versión mínima soportada
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e . --group dev
+      - run: ruff check .
+      - run: ruff format --check .
+      - name: Reglas de dependencias entre paquetes
+        run: lint-imports
+      - run: pytest
+
+  licenses:
+    name: Licencias de dependencias
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Solo dependencias de ejecución: es lo que se distribuye con el paquete.
+      - run: python -m venv /tmp/runtime && /tmp/runtime/bin/pip install .
+      - run: /tmp/runtime/bin/python scripts/check_licenses.py
+
+  secrets:
+    name: Escaneo de secretos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false

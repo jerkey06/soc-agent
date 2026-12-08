@@ -12,7 +12,7 @@ requires-python = ">=3.12"
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = ["pytest>=8", "ruff>=0.8", "import-linter>=2"]
 
 [tool.hatch.version]
 path = "soc_agent/__init__.py"
@@ -24,6 +24,35 @@ packages = ["soc_agent"]
 target-version = "py312"
 line-length = 100
 extend-exclude = ["docs"]  # los bloques de código de los documentos son ilustrativos
+
+# Regla de dependencias del diseño técnico §3.
+[tool.importlinter]
+root_package = "soc_agent"
+
+[[tool.importlinter.contracts]]
+name = "domain no importa nada interno"
+type = "forbidden"
+source_modules = ["soc_agent.domain"]
+forbidden_modules = [
+    "soc_agent.cli", "soc_agent.api", "soc_agent.app", "soc_agent.core", "soc_agent.llm",
+    "soc_agent.tools", "soc_agent.playbooks", "soc_agent.evidence", "soc_agent.reporting",
+    "soc_agent.storage",
+]
+
+[[tool.importlinter.contracts]]
+name = "cli y api solo llaman a app (y usan los modelos de domain)"
+type = "forbidden"
+source_modules = ["soc_agent.cli", "soc_agent.api"]
+forbidden_modules = [
+    "soc_agent.core", "soc_agent.llm", "soc_agent.tools", "soc_agent.playbooks",
+    "soc_agent.evidence", "soc_agent.reporting", "soc_agent.storage",
+]
+
+[[tool.importlinter.contracts]]
+name = "las herramientas no conocen al LLM"
+type = "forbidden"
+source_modules = ["soc_agent.tools"]
+forbidden_modules = ["soc_agent.llm"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
