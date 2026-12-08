@@ -1,19 +1,239 @@
-"""Punto de entrada `soc`. Los demás comandos llegan con H1-14."""
+"""Punto de entrada `soc`: sesión interactiva, `soc cases` y `soc verify`.
 
+Todo texto que viene de archivos o herramientas se imprime con markup=False: un nombre de
+archivo como "[red]…" no debe cambiar la salida.
+"""
+
+import getpass
+import os
+from pathlib import Path
 from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.table import Table
+from rich.text import Text
 
+from soc_agent.app import cases, workspace
 from soc_agent.app import verify as verify_app
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+app = typer.Typer(add_completion=False)
 console = Console()
 
+ERRORS = (LookupError, RuntimeError, ValueError, OSError)
 
-@app.callback()
-def main() -> None:
-    """SOC Agent: asistente de investigación para analistas SOC L1."""
+HELP = """Comandos:
+  /nuevo            crea un caso y lo deja abierto
+  /abrir <caso>     abre un caso existente
+  /adjuntar <ruta>  añade un original al caso y ejecuta artifact.describe
+  /estado           estado, originales, herramientas ejecutadas y evidencias
+  /verificar        verifica el ledger y los originales del caso
+  /casos            lista los casos recientes
+  /ayuda            esta ayuda
+  /salir            termina (también Ctrl-D)"""
+
+
+def _analyst() -> str:
+    # shortcut: identidad declarada, no autenticada; la API con token (H2) y la revisión
+    # (H5-05) la necesitan verificada.
+    return os.environ.get("SOC_ANALYST") or getpass.getuser()
+
+
+def _fail(e: Exception) -> None:
+    console.print(f"[red]Error:[/red] {e}", highlight=False)
+
+
+@app.callback(invoke_without_command=True)
+def main(ctx: typer.Context) -> None:
+    """SOC Agent: asistente de investigación para analistas SOC L1.
+
+    Sin comando abre la sesión interactiva.
+    """
+    if ctx.invoked_subcommand is None:
+        session()
+
+
+# --- Sesión interactiva ---
+
+
+class Session:
+    def __init__(self, ws: workspace.Workspace) -> None:
+        self.ws = ws
+        self.case_id: str | None = None
+
+    def handle(self, line: str) -> bool:
+        """Ejecuta una línea. Devuelve False para terminar."""
+        command, _, arg = line.strip().partition(" ")
+        arg = arg.strip().strip("\"'")
+        if not command:
+            return True
+        if not command.startswith("/"):
+            console.print(
+                "El agente conversacional llega con H1-11. Por ahora usa los comandos (/ayuda)."
+            )
+            return True
+        if command == "/salir":
+            return False
+        handler = {
+            "/nuevo": self.new_case,
+            "/abrir": self.open_case,
+            "/adjuntar": self.attach,
+            "/estado": self.status,
+            "/verificar": self.verify,
+            "/casos": self.recent,
+            "/ayuda": lambda _: console.print(HELP, highlight=False),
+        }.get(command)
+        if handler is None:
+            console.print(f"Comando desconocido: {command} (/ayuda)", markup=False)
+            return True
+        try:
+            handler(arg)
+        except ERRORS as e:
+            _fail(e)
+        return True
+
+    def _case(self) -> str:
+        if self.case_id is None:
+            raise LookupError("No hay un caso abierto: usa /nuevo o /abrir <caso>")
+        return self.case_id
+
+    def new_case(self, _: str) -> None:
+        with self.ws.transaction() as conn:
+            case = cases.open_case(conn, _analyst())
+        self.case_id = case.id
+        console.print(f"Caso [bold]{case.id}[/bold] creado ({case.state}).")
+
+    def open_case(self, arg: str) -> None:
+        if not arg:
+            raise ValueError("Uso: /abrir <caso>")
+        with self.ws.transaction() as conn:
+            st = cases.case_status(conn, arg)
+        self.case_id = st.case.id
+        console.print(f"Caso {st.case.id} abierto ({st.case.state}).", markup=False)
+
+    def attach(self, arg: str) -> None:
+        if not arg:
+            raise ValueError("Uso: /adjuntar <ruta>")
+        case_id = self._case()
+        with self.ws.transaction() as conn:
+            item = cases.add_artifact(conn, self.ws.store, case_id, Path(arg).expanduser())
+            result = cases.run_tool(
+                conn, self.ws.store, case_id, "artifact.describe", {"artifact_id": item.id}
+            )
+        console.print(f"Original {item.id}: {item.name} ({item.size_bytes} bytes)", markup=False)
+        console.print(f"sha256 {item.sha256}", highlight=False)
+        _show_tool("artifact.describe", result)
+
+    def status(self, _: str) -> None:
+        case_id = self._case()
+        with self.ws.transaction() as conn:
+            st = cases.case_status(conn, case_id)
+        console.print(f"[bold]{st.case.id}[/bold] — {st.case.state}", highlight=False)
+        if st.reason:
+            console.print(f"  motivo: {st.reason}", markup=False)
+        for a in st.artifacts:
+            console.print(f"  original {a.id}: {a.name} ({a.size_bytes} bytes)", markup=False)
+        for r in st.tool_runs:
+            evs = ", ".join(r.evidence_ids) or "sin evidencias"
+            console.print(f"  {r.id} {r.tool_name}: {r.status} → {evs}", markup=False)
+
+    def verify(self, _: str) -> None:
+        case_id = self._case()
+        with self.ws.transaction() as conn:
+            report = verify_app.verify_case(conn, self.ws.store, case_id)
+        _show_report(report)
+
+    def recent(self, _: str) -> None:
+        with self.ws.transaction() as conn:
+            items = cases.list_cases(conn)
+        _show_cases(items)
+
+
+def session() -> None:
+    try:
+        ws = workspace.Workspace.from_env()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    s = Session(ws)
+    console.print("SOC Agent — sesión interactiva. /ayuda lista los comandos.")
+    try:
+        while True:
+            try:
+                line = console.input("[bold]soc>[/bold] ")
+            except (EOFError, KeyboardInterrupt):
+                console.print()
+                break
+            if not s.handle(line):
+                break
+    finally:
+        ws.close()
+
+
+def _show_tool(name: str, r) -> None:
+    color = "green" if r.status == "ok" else "yellow" if r.tool_run_id else "red"
+    run = r.tool_run_id or "rechazada"
+    console.print(f"[{color}]●[/{color}] {name} → {r.status} ({run})", highlight=False)
+    for key, value in r.summary.items():
+        console.print(f"    {key}: {value}", markup=False)
+    for ev in r.evidence_ids:
+        console.print(f"    evidencia {ev}", markup=False)
+    for lim in r.limitations:
+        console.print(f"    ⚠ {lim}", markup=False)
+
+
+def _show_report(report: verify_app.VerifyReport) -> None:
+    if report.ok:
+        console.print(
+            f"[green]✓[/green] {report.case_id}: íntegro "
+            f"({report.ledger_entries} entradas del ledger, {report.artifacts} artefactos)",
+            highlight=False,
+        )
+    else:
+        console.print(f"[red]✗[/red] {report.case_id}: {len(report.problems)} problema(s)")
+        for p in report.problems:
+            console.print(f"  - {p}", markup=False)
+
+
+def _show_cases(items: list) -> None:
+    if not items:
+        console.print("No hay casos.")
+        return
+    table = Table("Caso", "Estado", "Analista", "Creado", "Actualizado")
+    for c in items:
+        table.add_row(
+            c.id,
+            c.state.value,
+            Text(c.analyst or "—"),  # viene del entorno: sin markup
+            f"{c.created_at:%Y-%m-%d %H:%M}",
+            f"{c.updated_at:%Y-%m-%d %H:%M}",
+        )
+    console.print(table)
+
+
+# --- Comandos ---
+
+
+@app.command("cases")
+def cases_cmd(
+    limit: Annotated[int, typer.Option(min=1, help="Número máximo de casos")] = 50,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Lista los casos, del más reciente al más antiguo."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                items = cases.list_cases(conn, limit)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        typer.echo("[" + ",".join(c.model_dump_json() for c in items) + "]")
+    else:
+        _show_cases(items)
 
 
 @app.command()
@@ -24,19 +244,12 @@ def verify(
     """Verifica la cadena del ledger y los hashes de los originales del caso."""
     try:
         report = verify_app.verify(case_id)
-    except (LookupError, RuntimeError) as e:
-        console.print(f"[red]Error:[/red] {e}")
+    except ERRORS as e:
+        _fail(e)
         raise typer.Exit(2) from None
 
     if json:
         typer.echo(report.model_dump_json(indent=2))
-    elif report.ok:
-        console.print(
-            f"[green]✓[/green] {case_id}: íntegro "
-            f"({report.ledger_entries} entradas del ledger, {report.artifacts} artefactos)"
-        )
     else:
-        console.print(f"[red]✗[/red] {case_id}: {len(report.problems)} problema(s)")
-        for p in report.problems:
-            console.print(f"  - {p}", markup=False)
+        _show_report(report)
     raise typer.Exit(0 if report.ok else 1)

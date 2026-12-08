@@ -54,9 +54,22 @@ Toda migración que cree una tabla debe dar sus permisos a `soc_app` (ver `0002`
 `soc` lee su configuración del entorno: `SOC_DATABASE_URL` (usuario de `soc_app`) y `SOC_ARTIFACT_DIR` (raíz del almacén de originales).
 
 ```bash
+soc                              # sesión interactiva; /ayuda lista los comandos
+soc cases                        # casos recientes (--limit, --json)
 soc verify INC-00142             # código de salida 0 íntegro, 1 con problemas, 2 error
 soc verify INC-00142 --json
 ```
+
+En la sesión, `/nuevo` crea un caso, `/adjuntar <ruta>` copia el original al almacén y ejecuta `artifact.describe`, `/estado` muestra las herramientas ejecutadas y sus evidencias, y `/verificar` valida el caso. El agente conversacional llega con H1-11. `SOC_ANALYST` fija el nombre del analista; si falta, se usa el usuario del sistema.
+
+Con Compose, la sesión usa `soc_app_user` (contraseña `SOC_APP_PASSWORD`, creado en el primer arranque de la base por `docker/db-init.sh`) y el servicio `migrate` aplica las migraciones con el dueño antes de arrancarla. Los archivos de `./entrada` se ven en `/home/soc/entrada`, en solo lectura:
+
+```bash
+docker compose run --rm --build app            # /adjuntar entrada/captura.pcap
+docker compose run --rm app soc cases
+```
+
+Si la base se creó antes de este cambio, el usuario no existe: créalo a mano (arriba) o borra el volumen con `docker compose down -v`.
 
 ## Flujo de trabajo
 

@@ -1,0 +1,134 @@
+"""Casos de uso del caso: abrir, adjuntar originales, ejecutar herramientas y consultar.
+
+Cada función trabaja dentro de la transacción de conn; quien llama decide cuándo confirmar
+(Workspace.transaction). La CLI y la API llaman aquí, nunca a core ni a storage.
+"""
+
+import secrets
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import sqlalchemy as sa
+from pydantic import BaseModel
+from sqlalchemy.engine import Connection
+
+from soc_agent.core import states
+from soc_agent.core.tools import ToolRunner, default_registry
+from soc_agent.domain.models import Artifact, Investigation, ToolStatus
+from soc_agent.domain.models import InvestigationState as S
+from soc_agent.evidence import ledger
+from soc_agent.evidence.store import ArtifactStore
+from soc_agent.storage.tables import artifact, evidence, investigation, tool_run
+from soc_agent.tools.contract import ToolResult
+
+FINAL = {S.CERRADA, S.ESCALADA}
+
+
+class ToolRunView(BaseModel):
+    id: str
+    tool_name: str
+    status: ToolStatus | None
+    evidence_ids: list[str]
+
+
+class CaseStatus(BaseModel):
+    case: Investigation
+    reason: str | None  # motivo del último cambio de estado
+    artifacts: list[Artifact]
+    tool_runs: list[ToolRunView]
+
+
+def open_case(conn: Connection, analyst: str | None) -> Investigation:
+    return states.create(conn, analyst)
+
+
+def list_cases(conn: Connection, limit: int = 50) -> list[Investigation]:
+    rows = conn.execute(
+        sa.select(investigation)
+        .order_by(investigation.c.created_at.desc(), investigation.c.id.desc())
+        .limit(limit)
+    )
+    return [Investigation.model_validate(r._asdict()) for r in rows]
+
+
+def _writable(conn: Connection, case_id: str) -> None:
+    case = states.get(conn, case_id)
+    if case.state in FINAL:
+        raise ValueError(f"El caso {case_id} está {case.state} y ya no admite cambios")
+
+
+def add_artifact(conn: Connection, store: ArtifactStore, case_id: str, path: Path) -> Artifact:
+    """Copia el archivo al almacén y lo registra en el caso. Si ya estaba, devuelve el mismo."""
+    _writable(conn, case_id)
+    with path.open("rb") as f:
+        sha256, size = store.put(f)
+    existing = conn.execute(
+        sa.select(artifact).where(
+            artifact.c.investigation_id == case_id, artifact.c.sha256 == sha256
+        )
+    ).first()
+    if existing is not None:
+        return Artifact.model_validate(existing._asdict())
+
+    item = Artifact(
+        id=f"ART-{secrets.token_hex(6)}",
+        investigation_id=case_id,
+        sha256=sha256,
+        name=path.name,
+        size_bytes=size,
+        media_type="application/octet-stream",  # el tipo real lo detecta artifact.describe
+        added_at=datetime.now(UTC),
+    )
+    conn.execute(sa.insert(artifact).values(**item.model_dump()))
+    ledger.append(
+        conn,
+        case_id,
+        "artifact_added",
+        {"artifact_id": item.id, "name": item.name, "sha256": sha256, "size_bytes": size},
+        created_at=item.added_at,
+    )
+    return item
+
+
+def run_tool(
+    conn: Connection,
+    store: ArtifactStore,
+    case_id: str,
+    tool_name: str,
+    arguments: dict[str, Any],
+) -> ToolResult:
+    _writable(conn, case_id)
+    return ToolRunner(default_registry(), store).run(conn, case_id, tool_name, arguments)
+
+
+def case_status(conn: Connection, case_id: str) -> CaseStatus:
+    case, reason = states.resume(conn, case_id)
+    arts = conn.execute(
+        sa.select(artifact)
+        .where(artifact.c.investigation_id == case_id)
+        .order_by(artifact.c.added_at)
+    )
+    evs: dict[str, list[str]] = {}
+    for run_id, ev_id in conn.execute(
+        sa.select(evidence.c.tool_run_id, evidence.c.id)
+        .where(evidence.c.investigation_id == case_id)
+        .order_by(evidence.c.created_at)
+    ):
+        evs.setdefault(run_id, []).append(ev_id)
+    runs = conn.execute(
+        sa.select(tool_run.c.id, tool_run.c.tool_name, tool_run.c.status)
+        .where(tool_run.c.investigation_id == case_id)
+        .order_by(tool_run.c.started_at)
+    )
+    return CaseStatus(
+        case=case,
+        reason=reason,
+        artifacts=[Artifact.model_validate(a._asdict()) for a in arts],
+        tool_runs=[
+            ToolRunView(
+                id=r.id, tool_name=r.tool_name, status=r.status, evidence_ids=evs.get(r.id, [])
+            )
+            for r in runs
+        ],
+    )

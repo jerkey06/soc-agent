@@ -51,6 +51,10 @@ def _load(conn: Connection, case_id: str, *, lock: bool = False) -> Investigatio
     return Investigation.model_validate(row._asdict())
 
 
+def get(conn: Connection, case_id: str) -> Investigation:
+    return _load(conn, case_id)
+
+
 def create(conn: Connection, analyst: str | None = None) -> Investigation:
     """Crea un caso INC-00001, INC-00002… en estado RECIBIDA."""
     number = conn.execute(sa.select(investigation_seq.next_value())).scalar_one()
