@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 
-from soc_agent.domain.models import Investigation
+from soc_agent.domain.models import DataPolicy, Investigation
 from soc_agent.domain.models import InvestigationState as S
 from soc_agent.evidence import ledger
 from soc_agent.observability import log_context
@@ -59,7 +59,11 @@ def get(conn: Connection, case_id: str) -> Investigation:
     return _load(conn, case_id)
 
 
-def create(conn: Connection, analyst: str | None = None) -> Investigation:
+def create(
+    conn: Connection,
+    analyst: str | None = None,
+    data_policy: DataPolicy = DataPolicy.LOCAL,
+) -> Investigation:
     """Crea un caso INC-00001, INC-00002… en estado RECIBIDA."""
     number = conn.execute(sa.select(investigation_seq.next_value())).scalar_one()
     now = datetime.now(UTC)
@@ -67,11 +71,18 @@ def create(conn: Connection, analyst: str | None = None) -> Investigation:
         id=f"INC-{number:05d}",
         state=S.RECIBIDA,
         analyst=analyst,
+        data_policy=data_policy,
         created_at=now,
         updated_at=now,
     )
     conn.execute(sa.insert(investigation).values(**case.model_dump()))
-    ledger.append(conn, case.id, "case_created", {"analyst": analyst}, created_at=now)
+    ledger.append(
+        conn,
+        case.id,
+        "case_created",
+        {"analyst": analyst, "data_policy": data_policy.value},
+        created_at=now,
+    )
     with log_context(case_id=case.id):
         log.info("caso creado")
     return case

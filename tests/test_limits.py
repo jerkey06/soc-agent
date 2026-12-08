@@ -144,6 +144,7 @@ def test_tool_limit_rejects_and_pauses_the_case(conn, tmp_path):
 
 class _Counting:
     name, model = "fijo", "modelo-x"
+    remote = False  # falso en proceso: la política local del caso lo admite
 
     def __init__(self):
         self.calls = 0

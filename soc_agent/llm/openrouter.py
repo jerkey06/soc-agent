@@ -78,6 +78,7 @@ def _cost_micro(cost: Any) -> int | None:
 
 class OpenRouterProvider:
     name = "openrouter"
+    remote = True
 
     def __init__(
         self,

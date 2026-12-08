@@ -41,6 +41,15 @@ class Severity(StrEnum):
     LOW = "low"
 
 
+class DataPolicy(StrEnum):
+    """Qué proveedores LLM pueden recibir datos del caso (diseño técnico §9).
+
+    "Remoto con seudonimización" llega con H3-13."""
+
+    LOCAL = "local"  # solo modelos que corren en la máquina
+    REMOTE = "remote"  # remoto completo, autorizado por el analista
+
+
 class ToolStatus(StrEnum):
     """Estados de ToolResult (diseño técnico §4.1)."""
 
@@ -64,6 +73,7 @@ class Investigation(_Record):
     confidence: Confidence | None = None
     severity: Severity | None = None
     analyst: str | None = None
+    data_policy: DataPolicy = DataPolicy.LOCAL
     created_at: AwareDatetime
     updated_at: AwareDatetime
 

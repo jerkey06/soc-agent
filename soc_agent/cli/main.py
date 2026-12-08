@@ -17,6 +17,7 @@ from rich.text import Text
 from soc_agent import observability
 from soc_agent.app import cases, models, workspace
 from soc_agent.app import verify as verify_app
+from soc_agent.domain.models import DataPolicy
 
 app = typer.Typer(add_completion=False)
 console = Console()
@@ -28,10 +29,15 @@ HELP = """Comandos:
   /abrir <caso>     abre un caso existente
   /adjuntar <ruta>  añade un original al caso y ejecuta artifact.describe
   /estado           estado, originales, herramientas ejecutadas y evidencias
+  /politica [local|remoto]  muestra o cambia a qué proveedores LLM pueden ir los datos
   /verificar        verifica el ledger y los originales del caso
   /casos            lista los casos recientes
   /ayuda            esta ayuda
   /salir            termina (también Ctrl-D)"""
+
+
+_POLICY_NAMES = {DataPolicy.LOCAL: "solo local", DataPolicy.REMOTE: "remoto"}
+_POLICY_ARGS = {"local": DataPolicy.LOCAL, "remoto": DataPolicy.REMOTE, "remote": DataPolicy.REMOTE}
 
 
 def _analyst() -> str:
@@ -85,9 +91,10 @@ class Session:
             "/abrir": self.open_case,
             "/adjuntar": self.attach,
             "/estado": self.status,
+            "/politica": self.policy,
             "/verificar": self.verify,
             "/casos": self.recent,
-            "/ayuda": lambda _: console.print(HELP, highlight=False),
+            "/ayuda": lambda _: console.print(HELP, markup=False, highlight=False),
         }.get(command)
         if handler is None:
             console.print(f"Comando desconocido: {command} (/ayuda)", markup=False)
@@ -107,7 +114,10 @@ class Session:
         with self.ws.transaction() as conn:
             case = cases.open_case(conn, _analyst())
         self.case_id = case.id
-        console.print(f"Caso [bold]{case.id}[/bold] creado ({case.state}).")
+        console.print(
+            f"Caso [bold]{case.id}[/bold] creado ({case.state}, "
+            f"política de datos: {_POLICY_NAMES[case.data_policy]})."
+        )
 
     def open_case(self, arg: str) -> None:
         if not arg:
@@ -134,7 +144,11 @@ class Session:
         case_id = self._case()
         with self.ws.transaction() as conn:
             st = cases.case_status(conn, case_id)
-        console.print(f"[bold]{st.case.id}[/bold] — {st.case.state}", highlight=False)
+        console.print(
+            f"[bold]{st.case.id}[/bold] — {st.case.state} · "
+            f"política de datos: {_POLICY_NAMES[st.case.data_policy]}",
+            highlight=False,
+        )
         if st.reason:
             console.print(f"  motivo: {st.reason}", markup=False)
         for a in st.artifacts:
@@ -142,6 +156,25 @@ class Session:
         for r in st.tool_runs:
             evs = ", ".join(r.evidence_ids) or "sin evidencias"
             console.print(f"  {r.id} {r.tool_name}: {r.status} → {evs}", markup=False)
+
+    def policy(self, arg: str) -> None:
+        case_id = self._case()
+        if not arg:
+            with self.ws.transaction() as conn:
+                st = cases.case_status(conn, case_id)
+            name = _POLICY_NAMES[st.case.data_policy]
+            console.print(f"Política de datos de {case_id}: {name}", markup=False)
+            return
+        target = _POLICY_ARGS.get(arg.lower())
+        if target is None:
+            raise ValueError("Uso: /politica [local|remoto]")
+        with self.ws.transaction() as conn:
+            case = cases.set_data_policy(conn, case_id, target, _analyst())
+        console.print(f"Política de datos de {case.id}: {_POLICY_NAMES[target]}", markup=False)
+        if target is DataPolicy.REMOTE:
+            console.print(
+                "Los datos del caso pueden ir a proveedores remotos: solo datos sintéticos."
+            )
 
     def verify(self, _: str) -> None:
         case_id = self._case()
