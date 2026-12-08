@@ -9,6 +9,7 @@ import os
 import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -88,11 +89,18 @@ def _writable(conn: Connection, case_id: str) -> None:
         raise ValueError(f"El caso {case_id} está {case.state} y ya no admite cambios")
 
 
-def add_artifact(conn: Connection, store: ArtifactStore, case_id: str, path: Path) -> Artifact:
-    """Copia el archivo al almacén y lo registra en el caso. Si ya estaba, devuelve el mismo."""
+def add_artifact(
+    conn: Connection,
+    store: ArtifactStore,
+    case_id: str,
+    path: Path,
+    *,
+    contents: bytes | None = None,
+) -> Artifact:
+    """Registra el archivo en el caso. contents permite usar los bytes ya leídos."""
     _writable(conn, case_id)
-    with path.open("rb") as f:
-        sha256, size = store.put(f)
+    with path.open("rb") if contents is None else BytesIO(contents) as source:
+        sha256, size = store.put(source)
     existing = conn.execute(
         sa.select(artifact).where(
             artifact.c.investigation_id == case_id, artifact.c.sha256 == sha256

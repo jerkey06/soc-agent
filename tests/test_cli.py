@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 from typer.testing import CliRunner
 
-from soc_agent.app import cases, timeline, workspace
+from soc_agent.app import cases, investigations, timeline, workspace
 from soc_agent.cli import main as cli_main
 from soc_agent.cli.main import app
 from soc_agent.core import states
@@ -16,7 +16,7 @@ from soc_agent.core.ingest import ingest
 from soc_agent.domain.models import Investigation
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import investigation, ledger_entry
+from soc_agent.storage.tables import evidence, investigation, ledger_entry
 
 runner = CliRunner()
 PCAP = b"\xd4\xc3\xb2\xa1\x02\x00\x04\x00" + b"\x00" * 16
@@ -212,3 +212,94 @@ def test_timeline_rejects_invalid_cursor_before_query():
         timeline.case_timeline(
             None, "INC-TEST-1", cursor='{"time_utc":"2026-12-08T13:00:00Z","id":0}'
         )
+
+
+def test_playbooks_list_does_not_require_database(monkeypatch):
+    monkeypatch.delenv("SOC_DATABASE_URL", raising=False)
+    result = runner.invoke(app, ["playbooks", "list", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == [{"id": "brute-force", "version": 1}]
+
+
+@pytest.mark.parametrize("payload", ['{"alert_category": ', '{"alert_category":"unsupported"}'])
+def test_investigate_rejects_invalid_alert(tmp_path, payload):
+    path = tmp_path / "alert.json"
+    path.write_text(payload, encoding="utf-8")
+    with pytest.raises(ValueError, match="alert"):
+        investigations.investigate_alert(None, None, path, (), "ana")
+
+
+@pytest.mark.parametrize("with_telemetry", [False, True])
+def test_investigate_and_report_on_authentication_alert(
+    conn, monkeypatch, tmp_path, with_telemetry
+):
+    store = ArtifactStore(tmp_path / "store")
+    _use(monkeypatch, FakeWorkspace(conn, store))
+    conn.execute(sa.text("SET LOCAL ROLE soc_app"))
+    monkeypatch.setenv("SOC_DATA_POLICY", "remote")
+    monkeypatch.setenv("SOC_ANALYST", "ana")
+    alert_path = tmp_path / "alert.json"
+    alert_path.write_text(
+        json.dumps(
+            {
+                "alert_category": "authentication_failure",
+                "source": "synthetic",
+                "rule": "SSH authentication",
+                "source_ip": "203.0.113.7",
+                "target_host": "srv",
+                "target_account": "ana",
+                "window": {"start": "2026-12-08T12:00:00Z", "end": "2026-12-08T12:01:00Z"},
+                "log": "/outside-case.log",
+            }
+        ),
+        encoding="utf-8",
+    )
+    args = ["investigate", str(alert_path), "--json"]
+    if with_telemetry:
+        auth_log = tmp_path / "auth.log"
+        auth_log.write_text(
+            "\n".join(
+                f"2026-12-08T12:00:{second:02d}Z srv sshd[41]: {status} password "
+                f"for ana from 203.0.113.7 port 22 ssh2"
+                for second, status in enumerate(["Failed"] * 5 + ["Accepted"])
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        args += ["--log", str(auth_log), "--log", str(auth_log)]
+
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    case = data["case"]
+    assert case["data_policy"] == "local"
+    assert case["state"] == ("ANALIZADA" if with_telemetry else "ESPERANDO_ANALISTA")
+    assert len(data["artifacts"]) == (2 if with_telemetry else 1)
+    assert data["tool_runs"][0]["evidence_ids"]
+    assert data["escalation_reasons"] == (["success_after.count > 0"] if with_telemetry else [])
+    assert bool(data["telemetry_gaps"]) is not with_telemetry
+
+    chain = ledger.entries(conn, case["id"])
+    assert not ledger.verify_chain(chain)
+    assert "alert_received" in {entry.entry_type for entry in chain}
+    assert sum(entry.entry_type == "events_ingested" for entry in chain) == int(with_telemetry)
+    export = ["report", case["id"], "--format", "json", "--language", "en"]
+    rendered = runner.invoke(app, export)
+    assert rendered.exit_code == 0, rendered.output
+    report = json.loads(rendered.stdout)
+    assert report["language"] == "en"
+    assert report["executive_summary"]["what_was_detected"] == "SSH authentication"
+    assert report["conclusion"]["classification"] == ("inconclusive" if with_telemetry else None)
+    assert len(report["investigation_findings"]) == (2 if with_telemetry else 0)
+    assert report["investigation_limitations"]
+    assert ledger.entries(conn, case["id"]) == chain
+
+    conn.execute(sa.text("RESET ROLE"))
+    conn.execute(
+        sa.update(evidence)
+        .where(evidence.c.id == data["tool_runs"][0]["evidence_ids"][0])
+        .values(content={"count": 999})
+    )
+    blocked = runner.invoke(app, export)
+    assert blocked.exit_code == 2 and blocked.stdout == ""
+    assert "invalid_evidence" in blocked.stderr

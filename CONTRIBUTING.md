@@ -91,6 +91,41 @@ soc timeline INC-00142 --limit 50 --json
 
 La línea de tiempo ordena por hora UTC y conserva la marca original y su procedencia horaria. Para continuar, pasa el objeto JSON de `next_cursor` a `--cursor`. Un cursor nulo indica que llegaste a la última página.
 
+#### Investigar una alerta de autenticación
+
+```bash
+soc playbooks list
+soc investigate alert.json --log auth.log --json
+soc report INC-00142 --format json --language es
+```
+
+`alert.json` admite esta estructura. Usa marcas ISO 8601 con zona horaria
+y una ventana con inicio inclusivo y fin exclusivo.
+
+```json
+{
+  "alert_category": "authentication_failure",
+  "source": "sensor-sintetico",
+  "rule": "Fallos de autenticación SSH",
+  "source_ip": "203.0.113.7",
+  "target_account": "ana",
+  "target_host": "srv",
+  "window": {"start": "2026-12-08T12:00:00Z", "end": "2026-12-08T12:01:00Z"}
+}
+```
+
+Repite `--log` para adjuntar varios originales. Los archivos `.evtx` usan el parser
+de Windows Security y el resto usa el parser de autenticación Linux. Solo se
+adjuntan los archivos indicados en la línea de comandos. Si faltan datos de la
+alerta o registros de autenticación en el alcance consultado, el caso queda en
+`ESPERANDO_ANALISTA` y la salida indica el motivo. Los hallazgos incluyen citas.
+Un acceso correcto después de los fallos recomienda escalar para revisión.
+La clasificación queda como `inconclusive` cuando falta evidencia para determinar
+la autorización de la actividad. La investigación se ejecuta localmente.
+
+`soc report` imprime el JSON validado. Si falla una validación bloqueante, imprime
+el error en stderr y devuelve el código 2.
+
 En la sesión, `/nuevo` crea un caso, `/adjuntar <ruta>` copia el original al almacén y ejecuta `artifact.describe`, `/estado` muestra las herramientas ejecutadas y sus evidencias, y `/verificar` valida el caso. El agente conversacional llega con H1-11. `SOC_ANALYST` fija el nombre del analista; si falta, se usa el usuario del sistema.
 
 Con Compose, la sesión usa `soc_app_user` (contraseña `SOC_APP_PASSWORD`, creado en el primer arranque de la base por `docker/db-init.sh`) y el servicio `migrate` aplica las migraciones con el dueño antes de arrancarla. Los archivos de `./entrada` se ven en `/home/soc/entrada`, en solo lectura:
