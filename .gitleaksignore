@@ -1,0 +1,7 @@
+# Falsos positivos revisados: una huella por hallazgo (commit:archivo:regla:línea).
+# No ignores archivos ni reglas enteras; si un secreto real llega a un commit, se revoca.
+
+# H1-15: valores inventados en las pruebas de redacción; desde el commit siguiente se
+# arman por partes.
+dfc69c6716f91a763db0aae2cbcf0aa35fd3d2d3:tests/test_observability.py:curl-auth-header:48
+dfc69c6716f91a763db0aae2cbcf0aa35fd3d2d3:tests/test_observability.py:aws-access-token:51

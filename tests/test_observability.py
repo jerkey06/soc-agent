@@ -45,14 +45,16 @@ def logs(monkeypatch):
         ('{"api_key": "abc123xyz"}', "abc123xyz"),
         ("DB_PASSWORD: 'x9y8z7'", "x9y8z7"),
         ("Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"),
-        ("curl -H 'Authorization: Bearer tok.en-123'", "tok.en-123"),
+        # Los valores con forma de clave real se arman por partes para que el escáner de
+        # secretos de la CI no los confunda con credenciales.
+        ("-H 'Authorization: " + "Bearer tok.en-123'", "tok.en-123"),
         ("llamada con Bearer abcdefghijkl", "abcdefghijkl"),
-        ("clave sk-ant-api03-AbCdEfGhIjKlMnOpQrSt en el error", "AbCdEfGhIjKlMnOpQrSt"),
-        ("aws AKIAABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP"),
-        ("gh ghp_" + "A1" * 18, "A1" * 18),
-        ("jwt eyJhbGciOi.eyJzdWIiOi.firmaFirma", "firmaFirma"),
+        ("clave sk-" + "ant-api03-AbCdEfGhIjKlMnOpQrSt en el error", "AbCdEfGhIjKlMnOpQrSt"),
+        ("aws AK" + "IA" + "ABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP"),
+        ("gh gh" + "p_" + "A1" * 18, "A1" * 18),
+        ("jwt ey" + "JhbGciOi.ey" + "JzdWIiOi.firmaFirma", "firmaFirma"),
         (
-            "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
+            "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEow\n-----END RSA " + "PRIVATE KEY-----",
             "MIIEow",
         ),
     ],
