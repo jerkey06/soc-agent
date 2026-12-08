@@ -4,13 +4,11 @@ Recalcula la cadena del ledger y el hash de cada original del almacén. La firma
 del reporte aprobado se añade en H5-06.
 """
 
-import os
-from pathlib import Path
-
 import sqlalchemy as sa
 from pydantic import BaseModel
 from sqlalchemy.engine import Connection
 
+from soc_agent.app.workspace import Workspace
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.storage.tables import artifact, investigation
@@ -54,22 +52,11 @@ def verify_case(conn: Connection, store: ArtifactStore, case_id: str) -> VerifyR
     )
 
 
-def _required_env(name: str) -> str:
-    value = os.environ.get(name)
-    if not value:
-        raise RuntimeError(f"Falta la variable de entorno {name}")
-    return value
-
-
 def verify(case_id: str) -> VerifyReport:
     """verify_case con la configuración del entorno (SOC_DATABASE_URL, SOC_ARTIFACT_DIR)."""
-    engine = sa.create_engine(_required_env("SOC_DATABASE_URL"))
-    store = ArtifactStore(Path(_required_env("SOC_ARTIFACT_DIR")))
+    ws = Workspace.from_env()
     try:
-        with engine.connect() as conn:
-            return verify_case(conn, store, case_id)
-    except sa.exc.OperationalError as e:
-        detail = str(e.orig).splitlines()[0] if e.orig else type(e).__name__
-        raise RuntimeError(f"No se pudo conectar a la base de datos: {detail}") from None
+        with ws.transaction() as conn:
+            return verify_case(conn, ws.store, case_id)
     finally:
-        engine.dispose()
+        ws.close()

@@ -7,3 +7,5 @@ dist/
 .pytest_cache/
 .ruff_cache/
 .env
+# Archivos de prueba para /adjuntar en Compose: nunca datos reales en el repositorio.
+entrada/
