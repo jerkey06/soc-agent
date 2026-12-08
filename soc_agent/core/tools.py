@@ -20,6 +20,7 @@ import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy.engine import Connection
 
+from soc_agent.core import limits as case_limits
 from soc_agent.domain.models import ToolStatus
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
@@ -118,16 +119,23 @@ class ToolRunner:
         registry: ToolRegistry,
         store: ArtifactStore,
         allowed: frozenset[Permission] = frozenset({"read"}),
+        limits: case_limits.Limits | None = None,
     ) -> None:
         self.registry = registry
         self.store = store
         self.allowed = allowed
+        self.limits = limits or case_limits.Limits.from_env()
 
     def run(
         self, conn: Connection, case_id: str, tool_name: str, arguments: dict[str, Any]
     ) -> ToolResult:
         """Ejecuta una llamada propuesta (normalmente por el LLM) dentro de la transacción
         de conn. Nunca lanza por errores de la herramienta: los devuelve en el resultado."""
+        reason = case_limits.check(conn, case_id, self.limits, "tool")
+        if reason:
+            result = self._reject(conn, case_id, tool_name, reason)
+            case_limits.pause(conn, case_id, reason)
+            return result
         found = self.registry.get(tool_name)
         if found is None:
             return self._reject(conn, case_id, tool_name, "herramienta no registrada")
