@@ -96,10 +96,11 @@ def timezone_limitations(events: Iterable[Event]) -> list[str]:
     assumed: Counter[str] = Counter(
         e.artifact_id for e in events if e.tz_source is TzSource.ASSUMED
     )
-    return [
-        f"La zona horaria de {n} evento(s) de {artifact} no se conoce; se supuso UTC"
-        for artifact, n in sorted(assumed.items())
-    ]
+    return [tz_limitation(artifact, n) for artifact, n in sorted(assumed.items())]
+
+
+def tz_limitation(artifact_id: str, count: int) -> str:
+    return f"La zona horaria de {count} evento(s) de {artifact_id} no se conoce; se supuso UTC"
 
 
 def event_json(event: Event) -> dict[str, Any]:
