@@ -5,3 +5,7 @@
 # arman por partes.
 dfc69c6716f91a763db0aae2cbcf0aa35fd3d2d3:tests/test_observability.py:curl-auth-header:48
 dfc69c6716f91a763db0aae2cbcf0aa35fd3d2d3:tests/test_observability.py:aws-access-token:51
+
+# H1-11: clave ficticia de las pruebas del adaptador; desde el commit siguiente se llama
+# FAKE y no tiene forma de clave.
+c0fdcbea5560fe725e88679a00c28f4954cb5969:tests/test_llm.py:generic-api-key:27

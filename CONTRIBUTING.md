@@ -107,6 +107,10 @@ Si la base se creó antes de este cambio, el usuario no existe: créalo a mano (
 - **Dependencias entre paquetes:** `soc_agent.domain` no importa nada interno; `cli` y `api` solo llaman a `app`; `tools` no conoce al LLM.
 - **Sin herramientas `restricted`:** bloquear IP, aislar equipos o modificar reglas SIEM no existe como código en el MVP.
 - **Solo datos sintéticos o redistribuibles** en el repositorio. Nunca logs reales de una organización.
+- **Credenciales ficticias en pruebas:** el escáner de secretos de la CI no distingue una clave falsa de una real.
+  - No asignes una cadena larga a una variable con `key`, `token`, `secret` o `password` en el nombre.
+  - Arma por partes los valores con formato de clave (`"AK" + "IA…"`).
+  - Si aun así marca un commit ya subido, añade su huella exacta a `.gitleaksignore`.
 - **Licencias de terceros:** no importar código GPL (por ejemplo Scapy) en el paquete. Al incorporar MITRE ATT&CK, reglas de SigmaHQ u otro componente que exija atribución, añadirla en `NOTICE`.
 - **Versiones:** prompts, playbooks, parsers y el esquema de reporte llevan versión.
 
