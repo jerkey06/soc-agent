@@ -27,17 +27,17 @@ Este plan convierte el PRD y el diseño técnico en trabajo ejecutable: hitos, t
 
 ## 3. H0 — Decisiones previas
 
-Antes de escribir código hay que cerrar estas decisiones. Cada una indica qué hito bloquea.
+Decisiones cerradas el Dec 8, 2026 (issues #1–#7). Queda pendiente elegir el proveedor comercial concreto antes de H1-11.
 
-| # | Decisión | Bloquea | Propuesta por defecto |
+| # | Decisión | Bloquea | Resultado |
 | --- | --- | --- | --- |
 | Q1 | Licencia del proyecto | H1 (creación del repo) | Apache-2.0 |
-| Q2 | Qué datos pueden ir a un LLM externo y cuál es el proveedor principal | H1 (primer adaptador) | Proveedor comercial solo con datos sintéticos; modelo local como segundo adaptador en H3 |
-| Q3 | Tamaño del equipo y plazo | Calendario | Sin estimación en fechas hasta medir la velocidad en H1 |
-| Q4 | Datos reales anonimizados para evaluación | No bloquea (H2 usa sintéticos) | Sintéticos; sumar reales cuando existan |
-| Q5 | Idioma y plantilla institucional de reportes | H5 | Español, plantilla propia del proyecto |
+| Q2 | Qué datos pueden ir a un LLM externo y cuál es el proveedor principal | H1 (primer adaptador) | Proveedor comercial solo con datos sintéticos; modelo local como segundo adaptador en H3. Proveedor concreto: pendiente |
+| Q3 | Tamaño del equipo y plazo | Calendario | Una persona, sin plazo; fechas tras medir la velocidad en H1 |
+| Q4 | Datos reales anonimizados para evaluación | No bloquea (H2 usa sintéticos) | No hay; sintéticos más datasets públicos (H2-16, #74) |
+| Q5 | Idioma y plantilla institucional de reportes | H5 | Español e inglés, plantilla propia del proyecto |
 | Q6 | Retención de casos y artefactos | Lanzamiento v0.1 | Configurable, sin borrado automático en el MVP |
-| D1–D3 | Validar orquestador propio, playbooks YAML y monolito modular | H1 | Mantener lo propuesto en el diseño |
+| D1–D3 | Validar orquestador propio, playbooks YAML y monolito modular | H1 | Se mantienen los tres; LangGraph se reevalúa al cierre de H2 |
 
 ## 4. Mapa de hitos
 
