@@ -53,6 +53,15 @@ Toda migración que cree una tabla debe dar sus permisos a `soc_app` (ver `0002`
 
 `soc` lee su configuración del entorno: `SOC_DATABASE_URL` (usuario de `soc_app`) y `SOC_ARTIFACT_DIR` (raíz del almacén de originales).
 
+**Proveedor LLM:** `SOC_LLM_PROVIDER` (por defecto `openrouter`), `SOC_LLM_MODEL` (un ID de OpenRouter, por ejemplo `openai/gpt-4o-mini`) y `OPENROUTER_API_KEY`. Para comparar modelos sin abrir un caso:
+
+```bash
+soc llm "Resume en una línea: 214 fallos de acceso SSH desde 203.0.113.7" --model anthropic/claude-sonnet-4
+soc llm "…" --model google/gemini-2.5-flash --json   # tokens y costo en millonésimas de crédito
+```
+
+Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, cada llamada queda en el ledger como `llm_call` (`core/model_calls.py`), con modelo, versión del prompt, tokens, costo y hashes de la petición y la respuesta. Para pruebas sin red, `RecordingProvider` graba respuestas reales en un JSONL y `ReplayProvider` las repite (`soc_agent/llm/recorded.py`). Un proveedor nuevo implementa `LLMProvider.complete` (`soc_agent/llm/base.py`) y se añade en `provider_from_env`.
+
 **Logs técnicos:** una línea JSON por evento, con `case_id` y `tool_run_id` cuando aplica. `SOC_LOG_LEVEL` (por defecto `WARNING`) y `SOC_LOG_FILE` (por defecto stderr). Antes de escribir se redactan:
 - las claves de URL;
 - los valores de `password=`, `token:`, `api_key` y similares;

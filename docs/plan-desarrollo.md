@@ -27,12 +27,12 @@ Este plan convierte el PRD y el diseño técnico en trabajo ejecutable: hitos, t
 
 ## 3. H0 — Decisiones previas
 
-Decisiones cerradas el Dec 8, 2026 (issues #1–#7). Queda pendiente elegir el proveedor comercial concreto antes de H1-11.
+Decisiones cerradas el Dec 8, 2026 (issues #1–#7).
 
 | # | Decisión | Bloquea | Resultado |
 | --- | --- | --- | --- |
 | Q1 | Licencia del proyecto | H1 (creación del repo) | Apache-2.0 |
-| Q2 | Qué datos pueden ir a un LLM externo y cuál es el proveedor principal | H1 (primer adaptador) | Proveedor comercial solo con datos sintéticos; modelo local como segundo adaptador en H3. Proveedor concreto: pendiente |
+| Q2 | Qué datos pueden ir a un LLM externo y cuál es el proveedor principal | H1 (primer adaptador) | Proveedor comercial solo con datos sintéticos; modelo local como segundo adaptador en H3. Primer adaptador: OpenRouter, para comparar varios modelos con una clave; la interfaz admite otros proveedores |
 | Q3 | Tamaño del equipo y plazo | Calendario | Una persona, sin plazo; fechas tras medir la velocidad en H1 |
 | Q4 | Datos reales anonimizados para evaluación | No bloquea (H2 usa sintéticos) | No hay; sintéticos más datasets públicos (H2-16, #74) |
 | Q5 | Idioma y plantilla institucional de reportes | H5 | Español e inglés, plantilla propia del proyecto |

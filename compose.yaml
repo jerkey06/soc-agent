@@ -39,6 +39,9 @@ services:
     environment:
       SOC_DATABASE_URL: postgresql+psycopg://soc_app_user:${SOC_APP_PASSWORD}@db:5432/${POSTGRES_DB:-soc_agent}
       SOC_ARTIFACT_DIR: /home/soc/artifacts
+      SOC_LLM_PROVIDER: ${SOC_LLM_PROVIDER:-openrouter}
+      SOC_LLM_MODEL: ${SOC_LLM_MODEL:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     volumes:
       - artifacts:/home/soc/artifacts
       - ./entrada:/home/soc/entrada:ro # archivos para /adjuntar, en solo lectura

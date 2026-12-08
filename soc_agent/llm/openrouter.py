@@ -1,0 +1,179 @@
+"""Adaptador de OpenRouter: un agregador con muchos modelos detrás de una sola clave.
+
+API compatible con chat completions de OpenAI. Referencia: https://openrouter.ai/docs
+"""
+
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Sequence
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from pydantic import BaseModel
+
+from soc_agent.llm.base import (
+    LLMError,
+    LLMOutputError,
+    LLMResponse,
+    Message,
+    ToolCall,
+    ToolDef,
+    Usage,
+    validate_structured,
+)
+
+URL = "https://openrouter.ai/api/v1/chat/completions"
+
+# (url, cabeceras, cuerpo, timeout) -> (estado HTTP, cuerpo). Inyectable para las pruebas.
+Post = Callable[[str, dict[str, str], bytes, float], tuple[int, bytes]]
+
+
+def _urllib_post(
+    url: str, headers: dict[str, str], body: bytes, timeout: float
+) -> tuple[int, bytes]:
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except (urllib.error.URLError, TimeoutError) as e:
+        reason = getattr(e, "reason", e)
+        raise LLMError(f"no se pudo contactar con OpenRouter: {reason}") from None
+
+
+def _message(m: Message) -> dict[str, Any]:
+    out: dict[str, Any] = {"role": m.role, "content": m.content}
+    if m.tool_calls:
+        out["tool_calls"] = [
+            {
+                "id": c.id,
+                "type": "function",
+                "function": {"name": c.name, "arguments": json.dumps(c.arguments)},
+            }
+            for c in m.tool_calls
+        ]
+    if m.tool_call_id:
+        out["tool_call_id"] = m.tool_call_id
+    return out
+
+
+def _arguments(raw: Any) -> dict[str, Any]:
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        raise LLMOutputError("el modelo propuso argumentos que no son JSON") from None
+    if not isinstance(value, dict):
+        raise LLMOutputError("el modelo propuso argumentos que no son un objeto JSON")
+    return value
+
+
+def _cost_micro(cost: Any) -> int | None:
+    try:
+        return int((Decimal(str(cost)) * 1_000_000).to_integral_value())
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
+class OpenRouterProvider:
+    name = "openrouter"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        *,
+        timeout_s: float = 120,
+        post: Post = _urllib_post,
+        url: str = URL,
+    ) -> None:
+        self.model = model
+        self._api_key = api_key
+        self._timeout = timeout_s
+        self._post = post
+        self._url = url
+
+    def __repr__(self) -> str:  # sin la clave
+        return f"OpenRouterProvider(model={self.model!r})"
+
+    def complete(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolDef] = (),
+        response_schema: type[BaseModel] | None = None,
+    ) -> LLMResponse:
+        body: dict[str, Any] = {"model": self.model, "messages": [_message(m) for m in messages]}
+        if tools:
+            body["tools"] = [{"type": "function", "function": t.model_dump()} for t in tools]
+        if response_schema is not None:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": response_schema.__name__,
+                    "strict": True,
+                    "schema": response_schema.model_json_schema(),
+                },
+            }
+        if tools or response_schema is not None:
+            # Solo proveedores que soporten herramientas o salida estructurada, sin degradar.
+            body["provider"] = {"require_parameters": True}
+
+        status, raw = self._post(
+            self._url,
+            {
+                "Authorization": f"Bearer {self._api_key}",
+                "Content-Type": "application/json",
+                "X-Title": "SOC Agent",
+            },
+            json.dumps(body).encode(),
+            self._timeout,
+        )
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            raise LLMError(f"OpenRouter respondió HTTP {status} sin JSON") from None
+        if not isinstance(data, dict):
+            raise LLMError(f"OpenRouter respondió HTTP {status} con un formato inesperado")
+
+        # Los errores pueden llegar con HTTP 200 en el cuerpo o en la primera opción.
+        choices = data.get("choices") or [{}]
+        error = data.get("error") or choices[0].get("error")
+        if status != 200 or error:
+            message = error.get("message", "") if isinstance(error, dict) else str(error or "")
+            raise LLMError(f"OpenRouter HTTP {status}: {message[:300] or 'error sin detalle'}")
+
+        try:
+            choice = choices[0]
+            msg = choice["message"]
+            calls = [
+                ToolCall(
+                    id=c["id"],
+                    name=c["function"]["name"],
+                    arguments=_arguments(c["function"].get("arguments") or "{}"),
+                )
+                for c in msg.get("tool_calls") or []
+            ]
+        except (KeyError, TypeError, IndexError):
+            raise LLMError("OpenRouter respondió con un formato inesperado") from None
+
+        usage = data.get("usage") or {}
+        content = msg.get("content")
+        return LLMResponse(
+            provider=self.name,
+            model=data.get("model") or self.model,
+            upstream_provider=data.get("provider"),
+            content=content,
+            tool_calls=calls,
+            structured=(
+                validate_structured(content, response_schema)
+                if response_schema is not None and not calls
+                else None
+            ),
+            finish_reason=choice.get("finish_reason"),
+            usage=Usage(
+                input_tokens=int(usage.get("prompt_tokens") or 0),
+                output_tokens=int(usage.get("completion_tokens") or 0),
+                cost_micro=_cost_micro(usage.get("cost")),
+            ),
+        )
