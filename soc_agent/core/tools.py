@@ -1,0 +1,246 @@
+"""Registro y ejecución controlada de herramientas (diseño técnico §4.1 y §9).
+
+Los permisos se aplican aquí, en código, no en el prompt: una herramienta no registrada o
+sin permiso no se ejecuta, diga lo que diga el LLM. Toda llamada, aceptada o rechazada,
+queda en el ledger del caso.
+"""
+
+import hashlib
+import json
+import secrets
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
+from datetime import UTC, datetime
+from typing import Any, BinaryIO
+
+import sqlalchemy as sa
+from pydantic import ValidationError
+from sqlalchemy.engine import Connection
+
+from soc_agent.domain.models import ToolStatus
+from soc_agent.evidence import ledger
+from soc_agent.evidence.store import ArtifactStore
+from soc_agent.storage.tables import artifact, evidence, tool_run
+from soc_agent.tools.contract import Permission, ToolFn, ToolOutput, ToolResult, ToolSpec
+
+MAX_ITEMS = 10  # elementos por lista que ve el LLM
+MAX_KEYS = 50
+MAX_STR = 200
+MAX_SUMMARY_BYTES = 4096
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, tuple[ToolSpec, ToolFn]] = {}
+
+    def register(self, spec: ToolSpec, fn: ToolFn) -> None:
+        if spec.permission == "restricted":
+            raise ValueError(f"{spec.name}: las herramientas restricted no existen en el MVP")
+        if spec.name in self._tools:
+            raise ValueError(f"{spec.name}: ya está registrada")
+        if spec.input_model.model_config.get("extra") != "forbid":
+            raise ValueError(f"{spec.name}: input_model debe declarar extra='forbid'")
+        self._tools[spec.name] = (spec, fn)
+
+    def get(self, name: str) -> tuple[ToolSpec, ToolFn] | None:
+        return self._tools.get(name)
+
+    def specs(self) -> list[ToolSpec]:
+        return [spec for spec, _ in self._tools.values()]
+
+
+def bound_summary(value: Any) -> tuple[Any, bool]:
+    """Recorta el resumen que verá el LLM. Devuelve (resumen, si se recortó)."""
+    cut = False
+
+    def walk(v: Any) -> Any:
+        nonlocal cut
+        if isinstance(v, str):
+            if len(v) > MAX_STR:
+                cut = True
+                return v[:MAX_STR] + "…"
+            return v
+        if isinstance(v, list | tuple):
+            if len(v) > MAX_ITEMS:
+                cut = True
+            return [walk(x) for x in v[:MAX_ITEMS]]
+        if isinstance(v, dict):
+            if len(v) > MAX_KEYS:
+                cut = True
+            return {str(k)[:MAX_STR]: walk(x) for k, x in list(v.items())[:MAX_KEYS]}
+        if v is None or isinstance(v, bool | int | float):
+            return v
+        return walk(str(v))
+
+    bounded = walk(value)
+    if len(json.dumps(bounded, ensure_ascii=False).encode()) > MAX_SUMMARY_BYTES:
+        return {"omitido": f"el resumen superó {MAX_SUMMARY_BYTES} bytes"}, True
+    return bounded, cut
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}-{secrets.token_hex(6)}"
+
+
+class _CaseArtifacts:
+    """ToolContext: solo los artefactos del caso, por ID. Sin conexión a la base, porque
+    la herramienta corre en otro hilo."""
+
+    def __init__(self, case_id: str, by_id: dict[str, str], store: ArtifactStore) -> None:
+        self.case_id = case_id
+        self._by_id = by_id
+        self._store = store
+
+    def open_artifact(self, artifact_id: str) -> BinaryIO:
+        sha256 = self._by_id.get(artifact_id)
+        if sha256 is None:
+            raise LookupError(f"El artefacto {artifact_id} no pertenece al caso {self.case_id}")
+        return self._store.open(sha256)
+
+
+class ToolRunner:
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        store: ArtifactStore,
+        allowed: frozenset[Permission] = frozenset({"read"}),
+    ) -> None:
+        self.registry = registry
+        self.store = store
+        self.allowed = allowed
+
+    def run(
+        self, conn: Connection, case_id: str, tool_name: str, arguments: dict[str, Any]
+    ) -> ToolResult:
+        """Ejecuta una llamada propuesta (normalmente por el LLM) dentro de la transacción
+        de conn. Nunca lanza por errores de la herramienta: los devuelve en el resultado."""
+        found = self.registry.get(tool_name)
+        if found is None:
+            return self._reject(conn, case_id, tool_name, "herramienta no registrada")
+        spec, fn = found
+        if spec.permission not in self.allowed:
+            return self._reject(
+                conn, case_id, tool_name, f"permiso {spec.permission} no autorizado"
+            )
+        try:
+            args = spec.input_model.model_validate(arguments)
+            args_json = args.model_dump(mode="json")
+            args_hash = hashlib.sha256(ledger.canonical_json(args_json)).hexdigest()
+        except ValidationError as e:
+            detail = "; ".join(
+                f"{'.'.join(map(str, err['loc'])) or 'argumentos'}: {err['msg']}"
+                for err in e.errors()[:5]
+            )
+            return self._reject(conn, case_id, tool_name, f"argumentos no válidos: {detail}")
+        except TypeError as e:
+            return self._reject(conn, case_id, tool_name, f"argumentos no válidos: {e}")
+
+        run_id = _new_id("TR")
+        conn.execute(
+            sa.insert(tool_run).values(
+                id=run_id,
+                investigation_id=case_id,
+                tool_name=spec.name,
+                tool_version=spec.version,
+                arguments=args_json,
+                started_at=datetime.now(UTC),
+            )
+        )
+        by_id = dict(
+            conn.execute(
+                sa.select(artifact.c.id, artifact.c.sha256).where(
+                    artifact.c.investigation_id == case_id
+                )
+            ).all()
+        )
+        out = self._execute(spec, fn, args, _CaseArtifacts(case_id, by_id, self.store))
+
+        evidence_refs = []
+        if out.data is not None:
+            content = out.data.model_dump(mode="json")
+            ev_id = _new_id("EV")
+            sha256 = hashlib.sha256(ledger.canonical_json(content)).hexdigest()
+            conn.execute(
+                sa.insert(evidence).values(
+                    id=ev_id,
+                    investigation_id=case_id,
+                    tool_run_id=run_id,
+                    kind=f"{spec.name}.output",
+                    content=content,
+                    sha256=sha256,
+                    created_at=datetime.now(UTC),
+                )
+            )
+            evidence_refs.append({"id": ev_id, "sha256": sha256})
+
+        conn.execute(
+            sa.update(tool_run)
+            .where(tool_run.c.id == run_id)
+            .values(status=out.status, finished_at=datetime.now(UTC))
+        )
+        ledger.append(
+            conn,
+            case_id,
+            "tool_run",
+            {
+                "tool_run_id": run_id,
+                "tool": spec.name,
+                "version": spec.version,
+                "status": out.status.value,
+                "arguments_sha256": args_hash,
+                "evidence": evidence_refs,
+            },
+        )
+
+        summary, cut = bound_summary(out.summary)
+        limitations = list(out.limitations)
+        if cut:
+            limitations.append(
+                "El resumen está recortado; el resultado completo está en la evidencia"
+            )
+        return ToolResult(
+            tool_run_id=run_id,
+            status=out.status,
+            evidence_ids=[e["id"] for e in evidence_refs],
+            summary=summary,
+            limitations=limitations,
+        )
+
+    def _execute(self, spec: ToolSpec, fn: ToolFn, args: Any, ctx: _CaseArtifacts) -> ToolOutput:
+        def failed(reason: str) -> ToolOutput:
+            return ToolOutput(status=ToolStatus.ERROR, limitations=[reason])
+
+        pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            out = pool.submit(fn, args, ctx).result(timeout=spec.timeout_s)
+        except FutureTimeout:
+            # shortcut: el hilo no se puede matar y sigue en segundo plano hasta terminar.
+            # Las herramientas pesadas (TShark, H4-01) usan un proceso con su propio límite.
+            return failed(f"superó el tiempo máximo de {spec.timeout_s} s")
+        except Exception as e:  # noqa: BLE001 — cualquier fallo de la herramienta es un resultado, no un crash
+            return failed(f"la herramienta falló ({type(e).__name__})")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+        if not isinstance(out, ToolOutput):
+            return failed("la herramienta devolvió un resultado sin el formato ToolOutput")
+        if out.data is not None and not isinstance(out.data, spec.output_model):
+            return failed(f"la salida no es un {spec.output_model.__name__}")
+        if out.data is not None:
+            try:
+                ledger.canonical_json(out.data.model_dump(mode="json"))
+            except TypeError:
+                return failed("la salida contiene floats; usa enteros o texto")
+        return out
+
+    def _reject(self, conn: Connection, case_id: str, tool_name: str, reason: str) -> ToolResult:
+        # Nombre y motivo pueden venir del LLM: se recortan antes de guardarlos.
+        reason = reason[:500]
+        ledger.append(conn, case_id, "tool_rejected", {"tool": tool_name[:100], "reason": reason})
+        return ToolResult(
+            tool_run_id=None,
+            status=ToolStatus.ERROR,
+            evidence_ids=[],
+            summary={},
+            limitations=[f"Llamada rechazada: {reason}"],
+        )
