@@ -11,8 +11,11 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e . --group dev
 pytest
-ruff check .
+ruff check . && ruff format --check .
+lint-imports                     # reglas de dependencias entre paquetes
 ```
+
+La CI (`.github/workflows/ci.yml`) ejecuta lo mismo, más la revisión de licencias de las dependencias de ejecución (`scripts/check_licenses.py`, rechaza GPL y AGPL) y el escaneo de secretos con gitleaks.
 
 ## Flujo de trabajo
 
