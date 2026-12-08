@@ -9,7 +9,12 @@ description = "Agente de IA para analistas SOC L1: investigación basada en evid
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic>=2.11",
+    "sqlalchemy>=2.0",
+    "alembic>=1.16",
+    "psycopg[binary]>=3.2",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "import-linter>=2"]
@@ -53,6 +58,10 @@ name = "las herramientas no conocen al LLM"
 type = "forbidden"
 source_modules = ["soc_agent.tools"]
 forbidden_modules = ["soc_agent.llm"]
+
+[tool.alembic]
+# Formato paquete:directorio, para que funcione también con el paquete instalado.
+script_location = "soc_agent.storage:migrations"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,136 @@
+"""Esquema relacional del caso. Las migraciones de Alembic deben coincidir con esto (alembic check)."""
+
+from enum import StrEnum
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
+
+from soc_agent.domain.models import (
+    Classification,
+    Confidence,
+    InvestigationState,
+    Severity,
+    ToolStatus,
+)
+
+metadata = sa.MetaData(
+    naming_convention={
+        "ix": "ix_%(table_name)s_%(column_0_name)s",
+        "uq": "uq_%(table_name)s_%(column_0_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+        "pk": "pk_%(table_name)s",
+    }
+)
+
+
+def _enum(cls: type[StrEnum], name: str) -> sa.Enum:
+    # VARCHAR + CHECK en lugar de ENUM nativo: añadir valores no exige migraciones delicadas.
+    return sa.Enum(
+        cls,
+        name=name,
+        native_enum=False,
+        create_constraint=True,
+        length=32,
+        values_callable=lambda e: [m.value for m in e],
+    )
+
+
+def _ts(name: str, nullable: bool = False) -> sa.Column:
+    return sa.Column(name, sa.DateTime(timezone=True), nullable=nullable)
+
+
+def _case_fk() -> sa.Column:
+    return sa.Column(
+        "investigation_id", sa.ForeignKey("investigation.id"), nullable=False, index=True
+    )
+
+
+investigation = sa.Table(
+    "investigation",
+    metadata,
+    sa.Column("id", sa.String(32), primary_key=True),
+    sa.Column("state", _enum(InvestigationState, "investigation_state"), nullable=False),
+    sa.Column("playbook_id", sa.String(64)),
+    sa.Column("playbook_version", sa.Integer),
+    sa.Column("classification", _enum(Classification, "classification")),
+    sa.Column("confidence", _enum(Confidence, "confidence")),
+    sa.Column("severity", _enum(Severity, "severity")),
+    sa.Column("analyst", sa.String(128)),
+    _ts("created_at"),
+    _ts("updated_at"),
+)
+
+alert = sa.Table(
+    "alert",
+    metadata,
+    sa.Column("id", sa.String(64), primary_key=True),
+    _case_fk(),
+    sa.Column("source", sa.String(128), nullable=False),
+    sa.Column("rule", sa.String(256)),
+    sa.Column("payload", JSONB, nullable=False),
+    _ts("received_at"),
+)
+
+artifact = sa.Table(
+    "artifact",
+    metadata,
+    sa.Column("id", sa.String(64), primary_key=True),
+    _case_fk(),
+    sa.Column("sha256", sa.CHAR(64), nullable=False),
+    sa.Column("name", sa.Text, nullable=False),
+    sa.Column("size_bytes", sa.BigInteger, nullable=False),
+    sa.Column("media_type", sa.String(128), nullable=False),
+    _ts("added_at"),
+    sa.UniqueConstraint("investigation_id", "sha256", name="uq_artifact_case_sha256"),
+)
+
+tool_run = sa.Table(
+    "tool_run",
+    metadata,
+    sa.Column("id", sa.String(64), primary_key=True),
+    _case_fk(),
+    sa.Column("tool_name", sa.String(64), nullable=False),
+    sa.Column("tool_version", sa.String(32), nullable=False),
+    sa.Column("arguments", JSONB, nullable=False),
+    sa.Column("status", _enum(ToolStatus, "tool_status")),
+    _ts("started_at"),
+    _ts("finished_at", nullable=True),
+)
+
+evidence = sa.Table(
+    "evidence",
+    metadata,
+    sa.Column("id", sa.String(64), primary_key=True),
+    _case_fk(),
+    sa.Column("tool_run_id", sa.ForeignKey("tool_run.id"), nullable=False, index=True),
+    sa.Column("kind", sa.String(64), nullable=False),
+    sa.Column("content", JSONB, nullable=False),
+    sa.Column("sha256", sa.CHAR(64), nullable=False),
+    _ts("created_at"),
+)
+
+ledger_entry = sa.Table(
+    "ledger_entry",
+    metadata,
+    sa.Column("investigation_id", sa.ForeignKey("investigation.id"), primary_key=True),
+    sa.Column("seq", sa.Integer, primary_key=True),
+    sa.Column("entry_type", sa.String(64), nullable=False),
+    sa.Column("content_hash", sa.CHAR(64), nullable=False),
+    sa.Column("prev_hash", sa.CHAR(64)),
+    sa.Column("entry_hash", sa.CHAR(64), nullable=False, unique=True),
+    _ts("created_at"),
+    sa.CheckConstraint("seq >= 1", name="seq_positive"),
+    sa.CheckConstraint("(seq = 1) = (prev_hash IS NULL)", name="prev_hash_only_first"),
+)
+
+human_action = sa.Table(
+    "human_action",
+    metadata,
+    sa.Column("id", sa.String(64), primary_key=True),
+    _case_fk(),
+    sa.Column("user", sa.String(128), nullable=False),
+    sa.Column("action", sa.String(64), nullable=False),
+    sa.Column("reason", sa.Text),
+    _ts("created_at"),
+)

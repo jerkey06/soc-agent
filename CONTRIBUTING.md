@@ -28,6 +28,19 @@ docker compose run --rm --build app
 docker compose down              # añade -v para borrar los datos
 ```
 
+### Migraciones
+
+El esquema vive en `soc_agent/storage/tables.py` y las migraciones en `soc_agent/storage/migrations/`. Alembic lee su configuración de `pyproject.toml` y la URL de `SOC_DATABASE_URL`.
+
+```bash
+export SOC_DATABASE_URL=postgresql+psycopg://soc_owner:<clave>@127.0.0.1:5432/soc_agent
+alembic upgrade head
+alembic revision --autogenerate -m "describe el cambio"   # tras cambiar tables.py
+alembic check                    # falla si tables.py y las migraciones no coinciden
+```
+
+Con `SOC_DATABASE_URL` definida, `pytest` también aplica, verifica y revierte las migraciones en esa base. Usa una base desechable.
+
 ## Flujo de trabajo
 
 - Una rama por tarea, con el ID en el nombre: `h1-04-modelos-de-dominio`.
