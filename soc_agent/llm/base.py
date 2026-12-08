@@ -67,6 +67,7 @@ class LLMResponse(_Frozen):
 class LLMProvider(Protocol):
     name: str
     model: str
+    remote: bool  # si los datos salen de la máquina (política de datos del caso)
 
     def complete(
         self,

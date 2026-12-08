@@ -2,7 +2,8 @@
 
 Se registran proveedor, modelo, versión del prompt, tokens, costo y los hashes de la
 petición y la respuesta, también cuando la llamada falla: los datos pudieron salir igual.
-Los límites por investigación (H1-12) suman los tokens de estas entradas.
+Los límites por investigación (H1-12) suman los tokens de estas entradas. Antes de cada
+llamada se aplican la política de datos del caso (H1-13) y el presupuesto de tokens.
 """
 
 import hashlib
@@ -15,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy.engine import Connection
 
 from soc_agent.core import limits as case_limits
+from soc_agent.core import policy, states
 from soc_agent.evidence import ledger
 from soc_agent.llm.base import LLMError, LLMProvider, LLMResponse, Message, ToolDef, request_key
 from soc_agent.observability import log_context
@@ -35,15 +37,22 @@ def call_model(
     """Llama al modelo y lo deja en el ledger del caso. Los errores se registran y se
     relanzan; la entrada sobrevive solo si quien llama confirma la transacción.
 
-    Con el presupuesto de tokens agotado no se llama al proveedor: se registra la llamada
-    como blocked, el caso pasa a esperar al analista y se lanza LimitExceeded."""
+    Si la política del caso no admite el proveedor (PolicyViolation) o el presupuesto de
+    tokens está agotado (LimitExceeded), no se llama al proveedor: se registra la llamada
+    como blocked, el caso pasa a esperar al analista y se lanza la excepción."""
     record = {
         "prompt_version": prompt_version,
         "request_sha256": request_key(messages, tools, response_schema),
     }
     started = time.monotonic()
     with log_context(case_id=case_id):
-        reason = case_limits.check(conn, case_id, limits or case_limits.Limits.from_env(), "tokens")
+        case = states.get(conn, case_id)
+        reason = policy.violation(case.data_policy, provider)
+        error: type[LLMError] = policy.PolicyViolation
+        if reason is None:
+            limit = limits or case_limits.Limits.from_env()
+            reason = case_limits.check(conn, case_id, limit, "tokens")
+            error = case_limits.LimitExceeded
         if reason:
             record |= {
                 "provider": provider.name,
@@ -54,7 +63,7 @@ def call_model(
             ledger.append(conn, case_id, "llm_call", record)
             log.warning("llamada al modelo bloqueada", extra=record)
             case_limits.pause(conn, case_id, reason)
-            raise case_limits.LimitExceeded(reason)
+            raise error(reason)
         try:
             response = provider.complete(messages, tools, response_schema)
         except LLMError as e:

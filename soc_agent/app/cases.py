@@ -5,6 +5,7 @@ Cada función trabaja dentro de la transacción de conn; quien llama decide cuá
 """
 
 import logging
+import os
 import secrets
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,9 +15,9 @@ import sqlalchemy as sa
 from pydantic import BaseModel
 from sqlalchemy.engine import Connection
 
-from soc_agent.core import states
+from soc_agent.core import policy, states
 from soc_agent.core.tools import ToolRunner, default_registry
-from soc_agent.domain.models import Artifact, Investigation, ToolStatus
+from soc_agent.domain.models import Artifact, DataPolicy, Investigation, ToolStatus
 from soc_agent.domain.models import InvestigationState as S
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
@@ -43,8 +44,26 @@ class CaseStatus(BaseModel):
     tool_runs: list[ToolRunView]
 
 
-def open_case(conn: Connection, analyst: str | None) -> Investigation:
-    return states.create(conn, analyst)
+def default_policy() -> DataPolicy:
+    """SOC_DATA_POLICY para los casos nuevos: local (por defecto) o remote."""
+    raw = os.environ.get("SOC_DATA_POLICY") or DataPolicy.LOCAL.value
+    try:
+        return DataPolicy(raw)
+    except ValueError:
+        raise ValueError(f"SOC_DATA_POLICY debe ser local o remote: {raw!r}") from None
+
+
+def open_case(
+    conn: Connection, analyst: str | None, data_policy: DataPolicy | None = None
+) -> Investigation:
+    return states.create(conn, analyst, data_policy or default_policy())
+
+
+def set_data_policy(
+    conn: Connection, case_id: str, data_policy: DataPolicy, analyst: str
+) -> Investigation:
+    _writable(conn, case_id)
+    return policy.set_policy(conn, case_id, data_policy, analyst)
 
 
 def list_cases(conn: Connection, limit: int = 50) -> list[Investigation]:

@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from soc_agent.domain.models import (
     Classification,
     Confidence,
+    DataPolicy,
     InvestigationState,
     Severity,
     ToolStatus,
@@ -60,6 +61,12 @@ investigation = sa.Table(
     sa.Column("confidence", _enum(Confidence, "confidence")),
     sa.Column("severity", _enum(Severity, "severity")),
     sa.Column("analyst", sa.String(128)),
+    sa.Column(
+        "data_policy",
+        _enum(DataPolicy, "data_policy"),
+        nullable=False,
+        server_default=DataPolicy.LOCAL.value,  # lo seguro: nada sale sin autorización
+    ),
     _ts("created_at"),
     _ts("updated_at"),
 )

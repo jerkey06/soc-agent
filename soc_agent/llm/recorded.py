@@ -28,6 +28,7 @@ class RecordingProvider:
         self.path = path
         self.name = inner.name
         self.model = inner.model
+        self.remote = inner.remote
 
     def complete(
         self,
@@ -47,6 +48,7 @@ class RecordingProvider:
 
 class ReplayProvider:
     name = "replay"
+    remote = False  # repite respuestas guardadas: no envía nada
 
     def __init__(self, path: Path) -> None:
         self.model = f"grabación:{path.name}"

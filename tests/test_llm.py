@@ -298,6 +298,7 @@ def test_cli_llm_error_exit_2(monkeypatch):
 
 class _Fixed:
     name, model = "fijo", "modelo-x"
+    remote = False  # falso en proceso: la política local del caso lo admite
 
     def __init__(self, result):
         self.result = result

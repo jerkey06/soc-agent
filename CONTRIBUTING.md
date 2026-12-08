@@ -62,6 +62,11 @@ soc llm "…" --model google/gemini-2.5-flash --json   # tokens y costo en millo
 
 Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, cada llamada queda en el ledger como `llm_call` (`core/model_calls.py`), con modelo, versión del prompt, tokens, costo y hashes de la petición y la respuesta. Para pruebas sin red, `RecordingProvider` graba respuestas reales en un JSONL y `ReplayProvider` las repite (`soc_agent/llm/recorded.py`). Un proveedor nuevo implementa `LLMProvider.complete` (`soc_agent/llm/base.py`) y se añade en `provider_from_env`.
 
+**Política de datos por caso:** `local` (por defecto) o `remote`. Con `local`, `call_model` bloquea cualquier proveedor remoto (OpenRouter incluido) antes de enviar nada: registra la llamada como `blocked`, pausa el caso y lanza `PolicyViolation`.
+- Solo un analista la cambia, con `/politica remoto` en la sesión; queda en `human_action` y en el ledger.
+- `SOC_DATA_POLICY=remote` hace que los casos nuevos nazcan en remoto.
+- Un proveedor nuevo declara `remote`; si no lo declara, se trata como remoto.
+
 **Límites por investigación:** `SOC_MAX_TOOL_CALLS` (30 por defecto) y `SOC_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.
 - Las llamadas a herramientas rechazadas también cuentan.
 - Al agotarse un límite, la llamada no se hace y el caso pasa a `ESPERANDO_ANALISTA` con el motivo, si está planificando o recolectando.
