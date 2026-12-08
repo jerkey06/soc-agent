@@ -68,8 +68,14 @@ def query_events(conn: Connection, case_id: str, args: QueryIn, timeout_s: int) 
         stmt = stmt.where(cols.host == args.host)
     if args.ip is not None:
         stmt = stmt.where(sa.or_(cols.src_ip == args.ip, cols.dst_ip == args.ip))
+    for name in ("src_ip", "class_uid", "activity_id", "status_id"):
+        value = getattr(args, name)
+        if value is not None:
+            stmt = stmt.where(cols[name] == value)
     if args.start_time is not None:
         stmt = stmt.where(cols.time_utc >= args.start_time)
+    if args.after_time is not None:
+        stmt = stmt.where(cols.time_utc > args.after_time)
     if args.end_time is not None:
         stmt = stmt.where(cols.time_utc < args.end_time)
     if args.cursor is not None:

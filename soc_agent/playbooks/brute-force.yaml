@@ -1,0 +1,38 @@
+# Investiga una alerta de autenticación usando los eventos normalizados del caso.
+id: brute-force
+version: 1
+activation:
+  alert_category: authentication_failure
+required_data: [source_ip, target_account, target_host, window.start, window.end]
+steps:
+  - id: failures
+    tool: logs.query
+    args:
+      # OCSF Authentication / Logon / Failure
+      class_uid: 3002
+      activity_id: 1
+      status_id: 2
+      src_ip: {from_fact: source_ip}
+      user: {from_fact: target_account}
+      host: {from_fact: target_host}
+      start_time: {from_fact: window.start}
+      end_time: {from_fact: window.end}
+      # Basta reunir cinco fallos para comprobar el umbral.
+      limit: 5
+  - id: success_after
+    tool: logs.query
+    when: failures.count >= 5
+    args:
+      # OCSF Authentication / Logon / Success
+      class_uid: 3002
+      activity_id: 1
+      status_id: 1
+      src_ip: {from_fact: source_ip}
+      user: {from_fact: target_account}
+      host: {from_fact: target_host}
+      after_time: {from_step: failures.last_time_utc}
+      end_time: {from_fact: window.end}
+      limit: 20
+escalate_if:
+  - success_after.count > 0
+  - asset.criticality == "high"

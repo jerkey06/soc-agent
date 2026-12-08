@@ -12,7 +12,7 @@ from soc_agent.domain.models import InvestigationState as S
 from soc_agent.domain.models import ToolStatus
 from soc_agent.evidence import ledger
 from soc_agent.playbooks.conditions import MISSING, lookup
-from soc_agent.playbooks.schema import LOCAL_TOOLS, FactRef, Playbook, Step, StepSelection
+from soc_agent.playbooks.schema import LOCAL_TOOLS, FactRef, Playbook, Step, StepRef, StepSelection
 from soc_agent.storage.tables import investigation
 
 _INCOMPLETE = {ToolStatus.ERROR, ToolStatus.UNAVAILABLE}
@@ -45,16 +45,20 @@ def _planned_steps(
     return steps
 
 
-def _resolve_args(step: Step, facts: dict) -> tuple[dict[str, Any], list[str]]:
+def _resolve_args(step: Step, facts: dict, context: dict) -> tuple[dict[str, Any], list[str]]:
     args = {}
     missing = []
     for name, value in step.args.items():
-        if isinstance(value, FactRef):
-            resolved = lookup(facts, value.from_fact)
-            if resolved is MISSING or resolved is None:
-                missing.append(value.from_fact)
+        if isinstance(value, FactRef | StepRef):
+            source, path = (
+                (facts, value.from_fact)
+                if isinstance(value, FactRef)
+                else (context, value.from_step)
+            )
+            value = lookup(source, path)
+            if value is MISSING or value is None:
+                missing.append(path)
                 continue
-            value = resolved
         args[name] = value
     return args, missing
 
@@ -142,7 +146,7 @@ def _run_step(
         ledger.append(conn, case_id, "playbook_step", audit | {"status": "skipped"})
         return None, []
 
-    args, missing = _resolve_args(step, facts)
+    args, missing = _resolve_args(step, facts, context)
     if missing:
         ledger.append(
             conn, case_id, "playbook_step", audit | {"status": "missing_data", "fields": missing}

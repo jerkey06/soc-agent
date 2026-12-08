@@ -173,19 +173,11 @@ Se carga el [dataset STIX oficial](https://attack.mitre.org/resources/attack-dat
 
 ### 5.7 Playbooks, telemetría, activos y línea de tiempo
 
-```yaml
-id: brute-force
-version: 1
-activation: {alert_category: authentication_failure}
-required_data: [auth_events, source_ip, target_account]
-steps:
-  - {id: failures, tool: logs.query, required: true}
-  - {id: success_after, tool: logs.query, required: true}
-  - {id: reputation, tool: intel.lookup, required: false}
-escalate_if:
-  - success_after.count > 0
-  - asset.criticality == "high"
-```
+El playbook [brute-force v1](../soc_agent/playbooks/brute-force.yaml) investiga alertas de
+autenticación con los eventos normalizados del caso. Usa la cuenta, el equipo, la IP de
+origen y una ventana provista por quien abre la investigación. Con cinco fallos busca un
+inicio de sesión exitoso posterior al quinto fallo dentro de la misma ventana. La coincidencia
+o la criticidad alta del activo generan una recomendación de escalamiento para revisión humana.
 
 Las condiciones se evalúan con un intérprete restringido, sin `eval`. Un dato requerido ausente genera un registro de telemetría faltante con su efecto en la confianza. Los activos se importan desde CSV o YAML. La línea de tiempo ordena por `time_utc`, conserva el original y marca desfases entre fuentes.
 
