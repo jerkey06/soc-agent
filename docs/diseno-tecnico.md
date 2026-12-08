@@ -260,6 +260,11 @@ originales se conservan tal como están. Los campos sin datos quedan en `null`
 o vacíos. La línea de tiempo incluye una página de hasta 100 eventos y, cuando hay
 más, un cursor para continuar en `soc timeline`.
 
+La exportación valida el borrador antes de serializarlo. Para revisar un borrador
+editado, la aplicación reconstruye la referencia desde los registros vigentes del
+caso. Si hay mapeos ATT&CK, la exportación requiere un catálogo con versión fijada
+para el caso. La carga de ese catálogo corresponde a H3-08.
+
 ## 8. CLI y API
 
 La CLI es la interfaz principal y la API expone los mismos casos de uso.

@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from pydantic import ValidationError
@@ -42,16 +42,26 @@ _VALUES = re.compile(
 )
 
 
-def _values(content: Any) -> Iterator[str]:
+def evidence_texts(content: Any) -> Iterator[str]:
     if isinstance(content, dict):
         for key, item in content.items():
             if key not in _METADATA:
-                yield from _values(item)
+                yield from evidence_texts(item)
     elif isinstance(content, list):
         for item in content:
-            yield from _values(item)
+            yield from evidence_texts(item)
     elif isinstance(content, str) or type(content) is int:
-        yield str(content).casefold()
+        yield str(content)
+
+
+def literal_values(text: str) -> list[str]:
+    """Extrae cifras, marcas ISO, IP y hashes para las comprobaciones literales."""
+    return _VALUES.findall(text)
+
+
+def contains_entity(item: str, texts: Iterable[str]) -> bool:
+    literal = re.compile(rf"(?<![\w.@:/-]){re.escape(item.casefold())}(?![\w-]|[.@:/]\w)")
+    return any(literal.search(text.casefold()) for text in texts)
 
 
 def check_claim(
@@ -68,18 +78,17 @@ def check_claim(
             issues.append(ClaimIssue(code="missing_evidence", value=item))
         else:
             content = cited[item]
-            texts.extend(_values(content))
+            texts.extend(evidence_texts(content))
             if isinstance(content.get("events"), list):
                 # Una página respalda el número de eventos que contiene.
                 observed.add(str(len(content["events"])))
 
     for item in dict.fromkeys(claim.entities):
-        literal = re.compile(rf"(?<![\w.@:/-]){re.escape(item.casefold())}(?![\w-]|[.@:/]\w)")
-        if not any(literal.search(text) for text in texts):
+        if not contains_entity(item, texts):
             issues.append(ClaimIssue(code="missing_entity", value=item))
 
-    observed.update(match[0] for text in texts for match in _VALUES.finditer(text))
-    for value in dict.fromkeys(_VALUES.findall(claim.claim)):
+    observed.update(value.casefold() for text in texts for value in literal_values(text))
+    for value in dict.fromkeys(literal_values(claim.claim)):
         if value.casefold() not in observed:
             issues.append(ClaimIssue(code="missing_value", value=value))
     return issues
