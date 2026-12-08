@@ -14,6 +14,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
+from soc_agent import observability
 from soc_agent.app import cases, workspace
 from soc_agent.app import verify as verify_app
 
@@ -49,6 +50,11 @@ def main(ctx: typer.Context) -> None:
 
     Sin comando abre la sesión interactiva.
     """
+    try:
+        observability.configure()
+    except (ValueError, OSError) as e:
+        _fail(e)
+        raise typer.Exit(2) from None
     if ctx.invoked_subcommand is None:
         session()
 

@@ -5,6 +5,7 @@ y reanudar sin depender del historial del chat. Las transiciones que solo puede 
 persona (human-in-the-loop) exigen un analista: el agente no puede cerrar ni escalar un caso.
 """
 
+import logging
 import secrets
 from datetime import UTC, datetime
 
@@ -14,7 +15,10 @@ from sqlalchemy.engine import Connection
 from soc_agent.domain.models import Investigation
 from soc_agent.domain.models import InvestigationState as S
 from soc_agent.evidence import ledger
+from soc_agent.observability import log_context
 from soc_agent.storage.tables import human_action, investigation, investigation_seq
+
+log = logging.getLogger(__name__)
 
 TRANSITIONS: dict[S, set[S]] = {
     S.RECIBIDA: {S.PLANIFICADA},
@@ -68,6 +72,8 @@ def create(conn: Connection, analyst: str | None = None) -> Investigation:
     )
     conn.execute(sa.insert(investigation).values(**case.model_dump()))
     ledger.append(conn, case.id, "case_created", {"analyst": analyst}, created_at=now)
+    with log_context(case_id=case.id):
+        log.info("caso creado")
     return case
 
 
@@ -111,6 +117,15 @@ def transition(
         },
         created_at=now,
     )
+    with log_context(case_id=case_id):
+        log.info(
+            "cambio de estado",
+            extra={
+                "from_state": case.state.value,
+                "to_state": target.value,
+                "by": analyst or "agent",
+            },
+        )
     return case.model_copy(update={"state": target, "updated_at": now})
 
 
