@@ -17,6 +17,17 @@ lint-imports                     # reglas de dependencias entre paquetes
 
 La CI (`.github/workflows/ci.yml`) ejecuta lo mismo, más la revisión de licencias de las dependencias de ejecución (`scripts/check_licenses.py`, rechaza GPL y AGPL) y el escaneo de secretos con gitleaks.
 
+### Base de datos y contenedores
+
+Requiere Docker con Compose v2.
+
+```bash
+cp .env.example .env             # y cambia POSTGRES_PASSWORD
+docker compose up -d --wait db   # PostgreSQL en 127.0.0.1:5432
+docker compose run --rm --build app
+docker compose down              # añade -v para borrar los datos
+```
+
 ## Flujo de trabajo
 
 - Una rama por tarea, con el ID en el nombre: `h1-04-modelos-de-dominio`.
