@@ -253,6 +253,13 @@ Flujo: datos estructurados → validación → borrador → revisión → aproba
 
 El MVP implementa primero el Incident Investigation Report. Los otros siete tipos del PRD reutilizan sus secciones y se agregan después. JSON es la serialización directa del modelo, con `schema_version`. Las plantillas DOCX importadas se tratan como no confiables y se renderizan con un entorno Jinja2 aislado (`SandboxedEnvironment`).
 
+La capa de aplicación ofrece `reports.export_incident_report_json`. El borrador v1
+incluye siempre las 15 secciones y la opción `language` en español o inglés.
+Los textos generados por la aplicación siguen ese idioma. Las citas y los registros
+originales se conservan tal como están. Los campos sin datos quedan en `null`
+o vacíos. La línea de tiempo incluye una página de hasta 100 eventos y, cuando hay
+más, un cursor para continuar en `soc timeline`.
+
 ## 8. CLI y API
 
 La CLI es la interfaz principal y la API expone los mismos casos de uso.
