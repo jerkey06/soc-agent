@@ -86,7 +86,10 @@ soc                              # sesión interactiva; /ayuda lista los comando
 soc cases                        # casos recientes (--limit, --json)
 soc verify INC-00142             # código de salida 0 íntegro, 1 con problemas, 2 error
 soc verify INC-00142 --json
+soc timeline INC-00142 --limit 50 --json
 ```
+
+La línea de tiempo ordena por hora UTC y conserva la marca original y su procedencia horaria. Para continuar, pasa el objeto JSON de `next_cursor` a `--cursor`. Un cursor nulo indica que llegaste a la última página.
 
 En la sesión, `/nuevo` crea un caso, `/adjuntar <ruta>` copia el original al almacén y ejecuta `artifact.describe`, `/estado` muestra las herramientas ejecutadas y sus evidencias, y `/verificar` valida el caso. El agente conversacional llega con H1-11. `SOC_ANALYST` fija el nombre del analista; si falta, se usa el usuario del sistema.
 
