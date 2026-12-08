@@ -30,8 +30,13 @@ class QueryIn(BaseModel):
 
     user: str | None = Field(default=None, min_length=1, max_length=256)
     ip: IPvAnyAddress | None = None
+    src_ip: IPvAnyAddress | None = None
+    class_uid: int | None = Field(default=None, strict=True, ge=1, le=2**31 - 1)
+    activity_id: int | None = Field(default=None, strict=True, ge=0, le=2**31 - 1)
+    status_id: int | None = Field(default=None, strict=True, ge=0, le=2**31 - 1)
     host: str | None = Field(default=None, min_length=1, max_length=256)
     start_time: AwareDatetime | None = None
+    after_time: AwareDatetime | None = None
     end_time: AwareDatetime | None = None
     limit: int = Field(default=20, strict=True, ge=1, le=100)
     cursor: Cursor | None = None
@@ -92,6 +97,7 @@ def query(args: QueryIn, ctx: ToolContext) -> ToolOutput:
         summary={
             "count": len(page.events),
             "next_cursor": page.next_cursor.model_dump(mode="json") if page.next_cursor else None,
+            "last_time_utc": page.events[-1].time_utc.isoformat() if page.events else None,
             "preview": preview,
         },
     )
@@ -102,7 +108,8 @@ SPEC = ToolSpec(
     version="1",
     description=(
         "Consulta eventos normalizados del caso. Filtros exactos por usuario, host e IP "
-        "de origen o destino. start_time es inclusivo y end_time es exclusivo. "
+        "de origen o destino. src_ip busca solo el origen. Filtra también por clase, actividad "
+        "o estado OCSF. start_time es inclusivo, after_time y end_time son exclusivos. "
         "Usa next_cursor como cursor con los mismos filtros para continuar."
     ),
     permission="read",

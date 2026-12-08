@@ -24,6 +24,12 @@ class FactRef(BaseModel):
     from_fact: FactPath
 
 
+class StepRef(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    from_step: FactPath
+
+
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -31,7 +37,7 @@ class Step(BaseModel):
     tool: str
     required: bool = True
     model_selectable: bool = False
-    args: dict[str, FactRef | JsonValue] = Field(default_factory=dict, max_length=32)
+    args: dict[str, FactRef | StepRef | JsonValue] = Field(default_factory=dict, max_length=32)
     when: Condition | None = None
 
     @field_validator("when", mode="before")
@@ -51,12 +57,15 @@ class Step(BaseModel):
     def _refs(cls, values):
         if not isinstance(values, dict):
             return values
-        return {
-            key: FactRef.model_validate(value)
-            if isinstance(value, dict) and "from_fact" in value
-            else value
-            for key, value in values.items()
-        }
+        args = {}
+        for key, value in values.items():
+            if isinstance(value, dict):
+                if "from_fact" in value:
+                    value = FactRef.model_validate(value)
+                elif "from_step" in value:
+                    value = StepRef.model_validate(value)
+            args[key] = value
+        return args
 
     @model_validator(mode="after")
     def _validate_step(self) -> "Step":
@@ -89,6 +98,14 @@ class Playbook(BaseModel):
         ids = {step.id for step in self.steps}
         if len(ids) != len(self.steps) or "facts" in ids:
             raise ValueError("Los IDs de los pasos deben ser únicos y distintos de facts")
+        prior = set()
+        for step in self.steps:
+            for ref in step.args.values():
+                if isinstance(ref, StepRef) and ref.from_step.partition(".")[0] not in prior:
+                    raise ValueError(
+                        f"{step.id} debe referenciar un paso anterior: {ref.from_step}"
+                    )
+            prior.add(step.id)
         return self
 
 
