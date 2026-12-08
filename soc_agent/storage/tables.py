@@ -46,6 +46,9 @@ def _case_fk() -> sa.Column:
     )
 
 
+# Número de caso: INC-00001, INC-00002… (core.states.create).
+investigation_seq = sa.Sequence("investigation_seq", metadata=metadata)
+
 investigation = sa.Table(
     "investigation",
     metadata,
