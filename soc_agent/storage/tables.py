@@ -116,6 +116,7 @@ ledger_entry = sa.Table(
     sa.Column("investigation_id", sa.ForeignKey("investigation.id"), primary_key=True),
     sa.Column("seq", sa.Integer, primary_key=True),
     sa.Column("entry_type", sa.String(64), nullable=False),
+    sa.Column("content", JSONB, nullable=False),
     sa.Column("content_hash", sa.CHAR(64), nullable=False),
     sa.Column("prev_hash", sa.CHAR(64)),
     sa.Column("entry_hash", sa.CHAR(64), nullable=False, unique=True),

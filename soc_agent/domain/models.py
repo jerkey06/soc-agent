@@ -111,11 +111,15 @@ class Evidence(_Record):
 
 
 class LedgerEntry(_Record):
-    """Eslabón de la cadena del caso: entry_hash = SHA-256(prev_hash ‖ JSON canónico)."""
+    """Eslabón de la cadena del caso: entry_hash = SHA-256(prev_hash ‖ JSON canónico).
+
+    content es un resumen pequeño del hecho registrado (IDs y hashes, no los datos completos).
+    """
 
     investigation_id: str
     seq: int = Field(ge=1)
     entry_type: str
+    content: dict[str, Any]
     content_hash: Sha256
     prev_hash: Sha256 | None  # None solo en la primera entrada del caso
     entry_hash: Sha256
