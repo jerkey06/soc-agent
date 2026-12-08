@@ -61,3 +61,8 @@ class ArtifactStore:
     def open(self, sha256: str) -> BinaryIO:
         """Abre un original en modo lectura. FileNotFoundError si no existe."""
         return self._path(sha256).open("rb")
+
+    def verify(self, sha256: str) -> bool:
+        """Recalcula el hash del original guardado. FileNotFoundError si no existe."""
+        with self.open(sha256) as f:
+            return hashlib.file_digest(f, "sha256").hexdigest() == sha256

@@ -14,7 +14,11 @@ dependencies = [
     "sqlalchemy>=2.0",
     "alembic>=1.16",
     "psycopg[binary]>=3.2",
+    "typer>=0.15",
 ]
+
+[project.scripts]
+soc = "soc_agent.cli.main:app"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "import-linter>=2"]
@@ -52,6 +56,8 @@ forbidden_modules = [
     "soc_agent.core", "soc_agent.llm", "soc_agent.tools", "soc_agent.playbooks",
     "soc_agent.evidence", "soc_agent.reporting", "soc_agent.storage",
 ]
+# Solo se prohíbe el import directo: cli → app → storage es justo la cadena del diseño.
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "las herramientas no conocen al LLM"
