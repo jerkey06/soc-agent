@@ -55,8 +55,8 @@ def _load(conn: Connection, case_id: str, *, lock: bool = False) -> Investigatio
     return Investigation.model_validate(row._asdict())
 
 
-def get(conn: Connection, case_id: str) -> Investigation:
-    return _load(conn, case_id)
+def get(conn: Connection, case_id: str, *, lock: bool = False) -> Investigation:
+    return _load(conn, case_id, lock=lock)
 
 
 def create(

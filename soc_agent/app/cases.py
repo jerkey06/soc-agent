@@ -12,16 +12,18 @@ from pathlib import Path
 from typing import Any
 
 import sqlalchemy as sa
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 from sqlalchemy.engine import Connection
 
 from soc_agent.core import policy, states
+from soc_agent.core.playbook_runner import PlaybookResult, run_playbook
 from soc_agent.core.tools import ToolRunner, default_registry
 from soc_agent.domain.models import Artifact, DataPolicy, Investigation, ToolStatus
 from soc_agent.domain.models import InvestigationState as S
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.observability import log_context
+from soc_agent.playbooks.schema import StepSelection, load_playbook
 from soc_agent.storage.tables import artifact, evidence, investigation, tool_run
 from soc_agent.tools.contract import ToolResult
 
@@ -156,4 +158,23 @@ def case_status(conn: Connection, case_id: str) -> CaseStatus:
             )
             for r in runs
         ],
+    )
+
+
+def execute_playbook(
+    conn: Connection,
+    store: ArtifactStore,
+    case_id: str,
+    definition: str,
+    facts: dict[str, JsonValue],
+    selection: StepSelection | None = None,
+) -> PlaybookResult:
+    """Valida el YAML y ejecuta el plan con los permisos de lectura del caso."""
+    return run_playbook(
+        conn,
+        case_id,
+        load_playbook(definition),
+        facts,
+        ToolRunner(default_registry(), store),
+        selection,
     )
