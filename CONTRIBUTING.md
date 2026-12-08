@@ -62,6 +62,11 @@ soc llm "…" --model google/gemini-2.5-flash --json   # tokens y costo en millo
 
 Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, cada llamada queda en el ledger como `llm_call` (`core/model_calls.py`), con modelo, versión del prompt, tokens, costo y hashes de la petición y la respuesta. Para pruebas sin red, `RecordingProvider` graba respuestas reales en un JSONL y `ReplayProvider` las repite (`soc_agent/llm/recorded.py`). Un proveedor nuevo implementa `LLMProvider.complete` (`soc_agent/llm/base.py`) y se añade en `provider_from_env`.
 
+**Límites por investigación:** `SOC_MAX_TOOL_CALLS` (30 por defecto) y `SOC_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.
+- Las llamadas a herramientas rechazadas también cuentan.
+- Al agotarse un límite, la llamada no se hace y el caso pasa a `ESPERANDO_ANALISTA` con el motivo, si está planificando o recolectando.
+- `call_model` lanza `LimitExceeded`, que es un `LLMError`.
+
 **Logs técnicos:** una línea JSON por evento, con `case_id` y `tool_run_id` cuando aplica. `SOC_LOG_LEVEL` (por defecto `WARNING`) y `SOC_LOG_FILE` (por defecto stderr). Antes de escribir se redactan:
 - las claves de URL;
 - los valores de `password=`, `token:`, `api_key` y similares;

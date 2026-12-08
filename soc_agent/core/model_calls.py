@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel
 from sqlalchemy.engine import Connection
 
+from soc_agent.core import limits as case_limits
 from soc_agent.evidence import ledger
 from soc_agent.llm.base import LLMError, LLMProvider, LLMResponse, Message, ToolDef, request_key
 from soc_agent.observability import log_context
@@ -29,15 +30,31 @@ def call_model(
     messages: Sequence[Message],
     tools: Sequence[ToolDef] = (),
     response_schema: type[BaseModel] | None = None,
+    limits: case_limits.Limits | None = None,
 ) -> LLMResponse:
     """Llama al modelo y lo deja en el ledger del caso. Los errores se registran y se
-    relanzan; la entrada sobrevive solo si quien llama confirma la transacción."""
+    relanzan; la entrada sobrevive solo si quien llama confirma la transacción.
+
+    Con el presupuesto de tokens agotado no se llama al proveedor: se registra la llamada
+    como blocked, el caso pasa a esperar al analista y se lanza LimitExceeded."""
     record = {
         "prompt_version": prompt_version,
         "request_sha256": request_key(messages, tools, response_schema),
     }
     started = time.monotonic()
     with log_context(case_id=case_id):
+        reason = case_limits.check(conn, case_id, limits or case_limits.Limits.from_env(), "tokens")
+        if reason:
+            record |= {
+                "provider": provider.name,
+                "model": provider.model,
+                "status": "blocked",
+                "error": reason,
+            }
+            ledger.append(conn, case_id, "llm_call", record)
+            log.warning("llamada al modelo bloqueada", extra=record)
+            case_limits.pause(conn, case_id, reason)
+            raise case_limits.LimitExceeded(reason)
         try:
             response = provider.complete(messages, tools, response_schema)
         except LLMError as e:
