@@ -5,10 +5,12 @@ from pydantic import ValidationError
 
 from soc_agent.app.cases import execute_playbook
 from soc_agent.core import states
+from soc_agent.core.playbook_runner import _result_gap
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.playbooks.conditions import parse_condition
 from soc_agent.playbooks.schema import FactRef, StepSelection, load_playbook
+from soc_agent.tools.contract import ToolResult
 
 CASE = "INC-TEST-1"
 DEFINITION = """
@@ -73,6 +75,7 @@ def test_condition_rejects_python_and_unsupported_literals(expression):
         DEFINITION.replace("tool: logs.query", "tool: shell.run", 1),
         DEFINITION.replace("id: check_host", "id: review"),
         DEFINITION.replace("required: false", "required: true"),
+        DEFINITION.replace("required: false", "required: false\n    requires_records: true"),
         "a: " + "[" * 21 + "]" * 21,
     ],
 )
@@ -126,16 +129,35 @@ def test_runs_fixed_steps_and_approved_selection_with_evidence(conn, tmp_path):
     assert ledger.verify_chain(entries) == []
 
 
-def test_pauses_missing_required_data_without_running_tools(conn, tmp_path):
+@pytest.mark.parametrize(
+    "facts", [{"alert_category": "authentication_failure"}, FACTS | {"target": {"user": " "}}]
+)
+def test_pauses_missing_required_data_without_running_tools(conn, tmp_path, facts):
     result = execute_playbook(
         conn,
         ArtifactStore(tmp_path),
         CASE,
         DEFINITION,
-        {"alert_category": "authentication_failure"},
+        facts,
     )
     assert result.state == "ESPERANDO_ANALISTA"
-    assert result.missing_data == ["target.user"]
-    assert not any(entry.entry_type.startswith("tool_") for entry in ledger.entries(conn, CASE))
+    assert result.missing_data == ["target.user"] and result.confidence_cap == "low"
+    (gap,) = result.telemetry_gaps
+    assert gap.kind == "missing_input" and gap.fields == ["target.user"]
+    chain = ledger.entries(conn, CASE)
+    (audit,) = [entry.content for entry in chain if entry.entry_type == "telemetry_gap"]
+    assert audit["fields"] == ["target.user"] and audit["confidence_cap"] == "low"
+    assert not any(entry.entry_type.startswith("tool_") for entry in chain)
+    assert ledger.verify_chain(chain) == []
     with pytest.raises(states.TransitionError):
         execute_playbook(conn, ArtifactStore(tmp_path), CASE, DEFINITION, FACTS)
+
+
+@pytest.mark.parametrize(
+    ("status", "kind"), [("unavailable", "step_unavailable"), ("partial", "partial_result")]
+)
+def test_required_tool_limitations_include_traceable_run(status, kind):
+    step = load_playbook(DEFINITION).steps[0]
+    run = ToolResult(status=status, tool_run_id="TR-1", evidence_ids=[], summary={}, limitations=[])
+    gap = _result_gap(step, run)
+    assert gap is not None and gap.kind == kind and gap.tool_run_id == "TR-1"

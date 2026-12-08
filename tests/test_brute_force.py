@@ -25,7 +25,8 @@ def test_builtin_definition_uses_only_prior_step_outputs():
     definition = builtin_definition("brute-force")
     playbook = load_playbook(definition)
     assert (playbook.id, playbook.version) == ("brute-force", 1)
-    assert playbook.steps[1].args["after_time"] == StepRef(from_step="failures.last_time_utc")
+    followup = next(step for step in playbook.steps if step.id == "success_after")
+    assert followup.args["after_time"] == StepRef(from_step="failures.last_time_utc")
     with pytest.raises(ValueError, match="referenciar un paso anterior"):
         load_playbook(definition.replace("from_step: failures.", "from_step: success_after."))
 
@@ -83,3 +84,37 @@ def test_brute_force_uses_correlated_ordered_evidence(conn, tmp_path, failure_co
         assert success["source_ref"] == f"line:{len(rows)}" and success["status_id"] == 1
     else:
         assert events_for("success_after") == []
+
+
+@pytest.mark.parametrize("has_coverage", [False, True])
+def test_empty_result_is_distinct_from_missing_auth_telemetry(conn, tmp_path, has_coverage):
+    store = ArtifactStore(tmp_path / "store")
+    path = tmp_path / "auth.log"
+    rows = [_line(60, "Accepted"), _line(3, "Accepted", host="otro")]
+    if has_coverage:
+        rows.append(_line(4, "Accepted", user="bea", ip="203.0.113.8"))
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    original = add_artifact(conn, store, CASE, path)
+    ingest(conn, store, CASE, original.id, "linux_auth")
+
+    result = execute_playbook(conn, store, CASE, builtin_definition("brute-force"), FACTS)
+    chain = ledger.entries(conn, CASE)
+    steps = {
+        entry.content["step_id"]: entry.content
+        for entry in chain
+        if entry.entry_type == "playbook_step"
+    }
+    gaps = [entry.content for entry in chain if entry.entry_type == "telemetry_gap"]
+    assert ledger.verify_chain(chain) == []
+    if has_coverage:
+        assert result.state == "RECOLECTANDO"
+        assert steps["failures"]["status"] == "no_results"
+        assert result.telemetry_gaps == [] and gaps == [] and result.confidence_cap is None
+    else:
+        assert result.state == "ESPERANDO_ANALISTA" and result.confidence_cap == "low"
+        assert set(steps) == {"auth_coverage"}
+        (gap,) = result.telemetry_gaps
+        (audit,) = gaps
+        assert gap.kind == "missing_records" and gap.step_id == "auth_coverage"
+        assert audit["confidence_cap"] == "low" and audit["evidence_ids"] == gap.evidence_ids
+        assert audit["tool_run_id"] == gap.tool_run_id
