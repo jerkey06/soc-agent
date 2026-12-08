@@ -5,9 +5,12 @@ sin permiso no se ejecuta, diga lo que diga el LLM. Toda llamada, aceptada o rec
 queda en el ledger del caso.
 """
 
+import contextvars
 import hashlib
 import json
+import logging
 import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime
@@ -20,9 +23,12 @@ from sqlalchemy.engine import Connection
 from soc_agent.domain.models import ToolStatus
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
+from soc_agent.observability import log_context
 from soc_agent.storage.tables import artifact, evidence, tool_run
 from soc_agent.tools import artifact as artifact_tool
 from soc_agent.tools.contract import Permission, ToolFn, ToolOutput, ToolResult, ToolSpec
+
+log = logging.getLogger(__name__)
 
 MAX_ITEMS = 10  # elementos por lista que ve el LLM
 MAX_KEYS = 50
@@ -161,7 +167,17 @@ class ToolRunner:
                 )
             ).all()
         )
-        out = self._execute(spec, fn, args, _CaseArtifacts(case_id, by_id, self.store))
+        with log_context(case_id=case_id, tool_run_id=run_id):
+            started = time.monotonic()
+            out = self._execute(spec, fn, args, _CaseArtifacts(case_id, by_id, self.store))
+            log.info(
+                "herramienta terminada",
+                extra={
+                    "tool": spec.name,
+                    "status": out.status.value,
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                },
+            )
 
         evidence_refs = []
         if out.data is not None:
@@ -215,18 +231,21 @@ class ToolRunner:
         )
 
     def _execute(self, spec: ToolSpec, fn: ToolFn, args: Any, ctx: _CaseArtifacts) -> ToolOutput:
-        def failed(reason: str) -> ToolOutput:
+        def failed(reason: str, exc: bool = False) -> ToolOutput:
+            log.warning("%s: %s", spec.name, reason, exc_info=exc, extra={"tool": spec.name})
             return ToolOutput(status=ToolStatus.ERROR, limitations=[reason])
 
         pool = ThreadPoolExecutor(max_workers=1)
         try:
-            out = pool.submit(fn, args, ctx).result(timeout=spec.timeout_s)
+            # copy_context: los logs de la herramienta conservan case_id y tool_run_id.
+            run = contextvars.copy_context().run
+            out = pool.submit(run, fn, args, ctx).result(timeout=spec.timeout_s)
         except FutureTimeout:
             # shortcut: el hilo no se puede matar y sigue en segundo plano hasta terminar.
             # Las herramientas pesadas (TShark, H4-01) usan un proceso con su propio límite.
             return failed(f"superó el tiempo máximo de {spec.timeout_s} s")
         except Exception as e:  # noqa: BLE001 — cualquier fallo de la herramienta es un resultado, no un crash
-            return failed(f"la herramienta falló ({type(e).__name__})")
+            return failed(f"la herramienta falló ({type(e).__name__})", exc=True)
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
@@ -244,6 +263,8 @@ class ToolRunner:
     def _reject(self, conn: Connection, case_id: str, tool_name: str, reason: str) -> ToolResult:
         # Nombre y motivo pueden venir del LLM: se recortan antes de guardarlos.
         reason = reason[:500]
+        with log_context(case_id=case_id):
+            log.warning("llamada rechazada", extra={"tool": tool_name[:100], "reason": reason})
         ledger.append(conn, case_id, "tool_rejected", {"tool": tool_name[:100], "reason": reason})
         return ToolResult(
             tool_run_id=None,

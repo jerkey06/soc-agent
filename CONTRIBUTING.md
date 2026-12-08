@@ -53,6 +53,15 @@ Toda migración que cree una tabla debe dar sus permisos a `soc_app` (ver `0002`
 
 `soc` lee su configuración del entorno: `SOC_DATABASE_URL` (usuario de `soc_app`) y `SOC_ARTIFACT_DIR` (raíz del almacén de originales).
 
+**Logs técnicos:** una línea JSON por evento, con `case_id` y `tool_run_id` cuando aplica. `SOC_LOG_LEVEL` (por defecto `WARNING`) y `SOC_LOG_FILE` (por defecto stderr). Antes de escribir se redactan:
+- las claves de URL;
+- los valores de `password=`, `token:`, `api_key` y similares;
+- las cabeceras `Authorization` y `Bearer`;
+- los formatos conocidos de claves (`sk-…`, `AKIA…`, `ghp_…`, JWT, claves privadas PEM);
+- el valor de cualquier variable de entorno con nombre de secreto.
+
+Usa `logging.getLogger(__name__)` y pasa los datos en `extra`. Nunca pongas contenido de evidencias en los logs: para eso está el ledger.
+
 ```bash
 soc                              # sesión interactiva; /ayuda lista los comandos
 soc cases                        # casos recientes (--limit, --json)

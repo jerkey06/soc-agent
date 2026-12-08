@@ -4,6 +4,7 @@ Cada función trabaja dentro de la transacción de conn; quien llama decide cuá
 (Workspace.transaction). La CLI y la API llaman aquí, nunca a core ni a storage.
 """
 
+import logging
 import secrets
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,8 +20,11 @@ from soc_agent.domain.models import Artifact, Investigation, ToolStatus
 from soc_agent.domain.models import InvestigationState as S
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
+from soc_agent.observability import log_context
 from soc_agent.storage.tables import artifact, evidence, investigation, tool_run
 from soc_agent.tools.contract import ToolResult
+
+log = logging.getLogger(__name__)
 
 FINAL = {S.CERRADA, S.ESCALADA}
 
@@ -88,6 +92,8 @@ def add_artifact(conn: Connection, store: ArtifactStore, case_id: str, path: Pat
         {"artifact_id": item.id, "name": item.name, "sha256": sha256, "size_bytes": size},
         created_at=item.added_at,
     )
+    with log_context(case_id=case_id):
+        log.info("original añadido", extra={"artifact_id": item.id, "size_bytes": size})
     return item
 
 
