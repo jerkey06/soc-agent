@@ -16,10 +16,11 @@ import sqlalchemy as sa
 from pydantic import BaseModel, JsonValue
 from sqlalchemy.engine import Connection
 
-from soc_agent.core import policy, states
+from soc_agent.core import assessment, policy, states
 from soc_agent.core.findings import validate_finding
 from soc_agent.core.playbook_runner import PlaybookResult, run_playbook
 from soc_agent.core.tools import ToolRunner, default_registry
+from soc_agent.domain.assessment import AssessmentFacts, AssessmentResult
 from soc_agent.domain.findings import Claim, FindingResult
 from soc_agent.domain.models import Artifact, DataPolicy, Investigation, ToolStatus
 from soc_agent.domain.models import InvestigationState as S
@@ -195,3 +196,14 @@ def review_claim(
     """Comprueba una propuesta del caso y conserva sus intentos en el ledger."""
     _writable(conn, case_id)
     return validate_finding(conn, case_id, proposal, provider=provider, messages=messages)
+
+
+def assess_case(
+    conn: Connection,
+    case_id: str,
+    facts: AssessmentFacts,
+    *,
+    analyst: str | None = None,
+) -> AssessmentResult:
+    """Evalúa hechos confirmados y deja el caso analizado para revisión."""
+    return assessment.assess_case(conn, case_id, facts, analyst=analyst)

@@ -171,6 +171,22 @@ Se carga el [dataset STIX oficial](https://attack.mitre.org/resources/attack-dat
 - **Confianza** (alta, media, baja): según los datos requeridos del playbook disponibles, la corroboración entre fuentes y las contradicciones.
 - **Severidad:** matriz de impacto observado por criticidad del activo. Sin contexto del activo, se declara como limitación.
 
+En H2 la evaluación recibe hechos confirmados con sus evidencias. La falta de
+telemetría bloqueante o los hechos contradictorios producen Inconclusive. Un resultado
+parcial conserva el tope de confianza registrado por el playbook. Con datos suficientes,
+la confianza es media y sube a alta cuando cada hecho decisivo está respaldado por al
+menos dos orígenes distintos, identificados por familia del parser y equipo.
+
+La matriz inicial usa el impacto observado y la criticidad del activo. Ambos son
+necesarios para asignar severidad.
+
+| Impacto observado | Activo bajo | Activo medio | Activo alto | Activo crítico |
+| --- | --- | --- | --- | --- |
+| Ninguno confirmado | Baja | Baja | Baja | Baja |
+| Limitado | Baja | Media | Media | Alta |
+| Material | Media | Alta | Alta | Crítica |
+| Severo | Alta | Alta | Crítica | Crítica |
+
 ### 5.7 Playbooks, telemetría, activos y línea de tiempo
 
 El playbook [brute-force v1](../soc_agent/playbooks/brute-force.yaml) investiga alertas de

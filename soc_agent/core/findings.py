@@ -1,20 +1,18 @@
 """Validación literal de afirmaciones con las evidencias citadas del caso."""
 
-import hashlib
 import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
-import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy.engine import Connection
 
 from soc_agent.core.model_calls import call_model
 from soc_agent.domain.findings import Claim, ClaimAttempt, ClaimIssue, FindingResult
 from soc_agent.evidence import ledger
+from soc_agent.evidence.citations import read_citations
 from soc_agent.llm.base import LLMError, LLMOutputError, LLMProvider, Message, validate_structured
-from soc_agent.storage.tables import evidence
 
 # Los IDs y metadatos internos no respaldan cifras sobre el incidente.
 _METADATA = frozenset(
@@ -92,24 +90,8 @@ def _attempt(conn: Connection, case_id: str, proposal: Claim | dict[str, Any]) -
         claim = Claim.model_validate(proposal)
     except ValidationError:
         return ClaimAttempt(claim=None, issues=[ClaimIssue(code="invalid_claim")])
-    rows = conn.execute(
-        sa.select(evidence.c.id, evidence.c.content, evidence.c.sha256).where(
-            evidence.c.investigation_id == case_id, evidence.c.id.in_(claim.evidence_ids)
-        )
-    )
-    cited, invalid = {}, set()
-    for item, content, digest in rows:
-        try:
-            valid = isinstance(content, dict) and (
-                hashlib.sha256(ledger.canonical_json(content)).hexdigest() == digest
-            )
-        except (TypeError, ValueError):
-            valid = False
-        if valid:
-            cited[item] = content
-        else:
-            invalid.add(item)
-    return ClaimAttempt(claim=claim, issues=check_claim(claim, cited, frozenset(invalid)))
+    cited, invalid = read_citations(conn, case_id, claim.evidence_ids)
+    return ClaimAttempt(claim=claim, issues=check_claim(claim, cited, invalid))
 
 
 def _retry(
