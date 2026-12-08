@@ -7,6 +7,7 @@ Cada función trabaja dentro de la transacción de conn; quien llama decide cuá
 import logging
 import os
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,12 +17,15 @@ from pydantic import BaseModel, JsonValue
 from sqlalchemy.engine import Connection
 
 from soc_agent.core import policy, states
+from soc_agent.core.findings import validate_finding
 from soc_agent.core.playbook_runner import PlaybookResult, run_playbook
 from soc_agent.core.tools import ToolRunner, default_registry
+from soc_agent.domain.findings import Claim, FindingResult
 from soc_agent.domain.models import Artifact, DataPolicy, Investigation, ToolStatus
 from soc_agent.domain.models import InvestigationState as S
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
+from soc_agent.llm.base import LLMProvider, Message
 from soc_agent.observability import log_context
 from soc_agent.playbooks.schema import StepSelection, load_playbook
 from soc_agent.storage.tables import artifact, evidence, investigation, tool_run
@@ -178,3 +182,16 @@ def execute_playbook(
         ToolRunner(default_registry(), store),
         selection,
     )
+
+
+def review_claim(
+    conn: Connection,
+    case_id: str,
+    proposal: Claim | dict[str, Any],
+    *,
+    provider: LLMProvider | None = None,
+    messages: Sequence[Message] = (),
+) -> FindingResult:
+    """Comprueba una propuesta del caso y conserva sus intentos en el ledger."""
+    _writable(conn, case_id)
+    return validate_finding(conn, case_id, proposal, provider=provider, messages=messages)
