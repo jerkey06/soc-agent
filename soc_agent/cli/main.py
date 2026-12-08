@@ -1,4 +1,4 @@
-"""Punto de entrada `soc`: sesión interactiva, `soc cases` y `soc verify`.
+"""Punto de entrada `soc`: sesión interactiva, `soc cases`, `soc verify` y `soc llm`.
 
 Todo texto que viene de archivos o herramientas se imprime con markup=False: un nombre de
 archivo como "[red]…" no debe cambiar la salida.
@@ -15,7 +15,7 @@ from rich.table import Table
 from rich.text import Text
 
 from soc_agent import observability
-from soc_agent.app import cases, workspace
+from soc_agent.app import cases, models, workspace
 from soc_agent.app import verify as verify_app
 
 app = typer.Typer(add_completion=False)
@@ -259,3 +259,38 @@ def verify(
     else:
         _show_report(report)
     raise typer.Exit(0 if report.ok else 1)
+
+
+@app.command()
+def llm(
+    text: Annotated[str, typer.Argument(help="Mensaje para el modelo (solo datos sintéticos)")],
+    model: Annotated[
+        str | None, typer.Option(help="ID del modelo, p. ej. openai/gpt-4o-mini")
+    ] = None,
+    system: Annotated[str | None, typer.Option(help="Mensaje de sistema")] = None,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Prueba un modelo con un mensaje, fuera de cualquier caso. Usa SOC_LLM_MODEL por defecto."""
+    try:
+        response = models.try_model(text, model, system)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        typer.echo(response.model_dump_json(indent=2))
+        return
+    console.print(response.content or "(sin texto)", markup=False, highlight=False)
+    u = response.usage
+    cost = (
+        "costo desconocido" if u.cost_micro is None else f"{u.cost_micro / 1_000_000:.6f} créditos"
+    )
+    via = f" vía {response.upstream_provider}" if response.upstream_provider else ""
+    # Text y no markup: el nombre del modelo y del proveedor vienen de la respuesta.
+    console.print(
+        Text(
+            f"{response.provider}/{response.model}{via} · {u.input_tokens} + "
+            f"{u.output_tokens} tokens · {cost}",
+            style="dim",
+        ),
+        highlight=False,
+    )

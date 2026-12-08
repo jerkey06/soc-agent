@@ -53,6 +53,15 @@ Toda migración que cree una tabla debe dar sus permisos a `soc_app` (ver `0002`
 
 `soc` lee su configuración del entorno: `SOC_DATABASE_URL` (usuario de `soc_app`) y `SOC_ARTIFACT_DIR` (raíz del almacén de originales).
 
+**Proveedor LLM:** `SOC_LLM_PROVIDER` (por defecto `openrouter`), `SOC_LLM_MODEL` (un ID de OpenRouter, por ejemplo `openai/gpt-4o-mini`) y `OPENROUTER_API_KEY`. Para comparar modelos sin abrir un caso:
+
+```bash
+soc llm "Resume en una línea: 214 fallos de acceso SSH desde 203.0.113.7" --model anthropic/claude-sonnet-4
+soc llm "…" --model google/gemini-2.5-flash --json   # tokens y costo en millonésimas de crédito
+```
+
+Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, cada llamada queda en el ledger como `llm_call` (`core/model_calls.py`), con modelo, versión del prompt, tokens, costo y hashes de la petición y la respuesta. Para pruebas sin red, `RecordingProvider` graba respuestas reales en un JSONL y `ReplayProvider` las repite (`soc_agent/llm/recorded.py`). Un proveedor nuevo implementa `LLMProvider.complete` (`soc_agent/llm/base.py`) y se añade en `provider_from_env`.
+
 **Logs técnicos:** una línea JSON por evento, con `case_id` y `tool_run_id` cuando aplica. `SOC_LOG_LEVEL` (por defecto `WARNING`) y `SOC_LOG_FILE` (por defecto stderr). Antes de escribir se redactan:
 - las claves de URL;
 - los valores de `password=`, `token:`, `api_key` y similares;
@@ -98,6 +107,10 @@ Si la base se creó antes de este cambio, el usuario no existe: créalo a mano (
 - **Dependencias entre paquetes:** `soc_agent.domain` no importa nada interno; `cli` y `api` solo llaman a `app`; `tools` no conoce al LLM.
 - **Sin herramientas `restricted`:** bloquear IP, aislar equipos o modificar reglas SIEM no existe como código en el MVP.
 - **Solo datos sintéticos o redistribuibles** en el repositorio. Nunca logs reales de una organización.
+- **Credenciales ficticias en pruebas:** el escáner de secretos de la CI no distingue una clave falsa de una real.
+  - No asignes una cadena larga a una variable con `key`, `token`, `secret` o `password` en el nombre.
+  - Arma por partes los valores con formato de clave (`"AK" + "IA…"`).
+  - Si aun así marca un commit ya subido, añade su huella exacta a `.gitleaksignore`.
 - **Licencias de terceros:** no importar código GPL (por ejemplo Scapy) en el paquete. Al incorporar MITRE ATT&CK, reglas de SigmaHQ u otro componente que exija atribución, añadirla en `NOTICE`.
 - **Versiones:** prompts, playbooks, parsers y el esquema de reporte llevan versión.
 
