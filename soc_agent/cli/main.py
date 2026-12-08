@@ -5,9 +5,10 @@ archivo como "[red]…" no debe cambiar la salida.
 """
 
 import getpass
+import json as jsonlib
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 from rich.console import Console
@@ -15,12 +16,14 @@ from rich.table import Table
 from rich.text import Text
 
 from soc_agent import observability
-from soc_agent.app import cases, models, workspace
+from soc_agent.app import cases, investigations, models, reports, workspace
 from soc_agent.app import timeline as timeline_app
 from soc_agent.app import verify as verify_app
 from soc_agent.domain.models import DataPolicy
 
 app = typer.Typer(add_completion=False)
+playbooks_app = typer.Typer(help="Procedimientos de investigación disponibles.")
+app.add_typer(playbooks_app, name="playbooks")
 console = Console()
 
 ERRORS = (LookupError, RuntimeError, ValueError, OSError)
@@ -293,6 +296,91 @@ def verify(
     else:
         _show_report(report)
     raise typer.Exit(0 if report.ok else 1)
+
+
+@app.command()
+def investigate(
+    alert_path: Annotated[
+        Path, typer.Argument(help="Alerta JSON", exists=True, dir_okay=False, readable=True)
+    ],
+    log: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--log",
+            help="Log Linux o archivo .evtx. Se puede repetir.",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+        ),
+    ] = None,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Crea un caso local, ingiere los logs indicados y ejecuta el playbook de autenticación."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                result = investigations.investigate_alert(
+                    conn, ws.store, alert_path, log or (), _analyst()
+                )
+        finally:
+            ws.close()
+    except ERRORS as e:
+        typer.echo(f"Error al investigar la alerta. {e}", err=True)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(result.model_dump_json(indent=2))
+        return
+    case = result.case
+    console.print(f"Caso {case.id} · {case.state}", markup=False)
+    if case.classification is not None:
+        console.print(f"Clasificación {case.classification}", markup=False)
+    for run in result.tool_runs:
+        refs = ", ".join(run.evidence_ids) or "sin evidencias"
+        console.print(f"{run.tool_name} · {run.status} · {refs}", markup=False)
+    for gap in result.telemetry_gaps:
+        fields = f" ({', '.join(gap.fields)})" if gap.fields else ""
+        console.print(f"{gap.message}{fields}", markup=False)
+    for reason in result.escalation_reasons:
+        console.print(f"Escalamiento recomendado · {reason}", markup=False)
+
+
+@app.command()
+def report(
+    case_id: Annotated[str, typer.Argument(help="ID del caso")],
+    _format: Annotated[
+        Literal["json"], typer.Option("--format", help="Formato del informe")
+    ] = "json",
+    language: Annotated[
+        Literal["es", "en"], typer.Option("--language", help="Idioma del informe")
+    ] = "es",
+) -> None:
+    """Valida y exporta el borrador del informe por la salida estándar."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                data = reports.export_incident_report_json(conn, case_id, language=language)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        typer.echo(f"Error al exportar el informe. {e}", err=True)
+        raise typer.Exit(2) from None
+    typer.echo(data, nl=False)
+
+
+@playbooks_app.command("list")
+def playbooks_list(
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Lista los playbooks incluidos con su versión."""
+    installed = investigations.list_playbooks()
+    if json:
+        typer.echo(jsonlib.dumps([{"id": name, "version": version} for name, version in installed]))
+        return
+    for name, version in installed:
+        typer.echo(f"{name} · v{version}")
 
 
 @app.command()
