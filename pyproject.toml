@@ -15,6 +15,7 @@ dependencies = [
     "alembic>=1.16",
     "psycopg[binary]>=3.2",
     "typer>=0.15",
+    "PyYAML>=6.0.2,<7",
     "python-evtx>=0.8.1",  # Apache-2.0; su metadata no declara licencia
 ]
 
