@@ -56,6 +56,8 @@ forbidden_modules = [
     "soc_agent.core", "soc_agent.llm", "soc_agent.tools", "soc_agent.playbooks",
     "soc_agent.evidence", "soc_agent.reporting", "soc_agent.storage",
 ]
+# Solo se prohíbe el import directo: cli → app → storage es justo la cadena del diseño.
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "las herramientas no conocen al LLM"
