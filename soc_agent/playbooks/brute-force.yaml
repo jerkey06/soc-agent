@@ -5,6 +5,16 @@ activation:
   alert_category: authentication_failure
 required_data: [source_ip, target_account, target_host, window.start, window.end]
 steps:
+  - id: auth_coverage
+    tool: logs.query
+    requires_records: true
+    args:
+      class_uid: 3002
+      activity_id: 1
+      host: {from_fact: target_host}
+      start_time: {from_fact: window.start}
+      end_time: {from_fact: window.end}
+      limit: 1
   - id: failures
     tool: logs.query
     args:

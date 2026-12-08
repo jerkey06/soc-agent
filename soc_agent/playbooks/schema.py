@@ -36,6 +36,7 @@ class Step(BaseModel):
     id: Identifier
     tool: str
     required: bool = True
+    requires_records: bool = False
     model_selectable: bool = False
     args: dict[str, FactRef | StepRef | JsonValue] = Field(default_factory=dict, max_length=32)
     when: Condition | None = None
@@ -71,6 +72,8 @@ class Step(BaseModel):
     def _validate_step(self) -> "Step":
         if self.required and self.model_selectable:
             raise ValueError("Un paso seleccionable por el modelo debe ser opcional")
+        if self.requires_records and (not self.required or self.tool != "logs.query"):
+            raise ValueError("requires_records exige un paso obligatorio de logs.query")
         return self
 
 

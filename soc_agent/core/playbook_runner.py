@@ -1,27 +1,39 @@
 """Ejecuta playbooks defensivos mediante el registro y la máquina de estados."""
 
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 from sqlalchemy.engine import Connection
 
 from soc_agent.core import states
 from soc_agent.core.tools import ToolRunner
+from soc_agent.domain.models import Confidence, ToolStatus
 from soc_agent.domain.models import InvestigationState as S
-from soc_agent.domain.models import ToolStatus
 from soc_agent.evidence import ledger
 from soc_agent.playbooks.conditions import MISSING, lookup
 from soc_agent.playbooks.schema import LOCAL_TOOLS, FactRef, Playbook, Step, StepRef, StepSelection
 from soc_agent.storage.tables import investigation
+from soc_agent.tools.contract import ToolResult
 
 _INCOMPLETE = {ToolStatus.ERROR, ToolStatus.UNAVAILABLE}
+
+
+class TelemetryGap(BaseModel):
+    kind: Literal["missing_input", "missing_records", "step_unavailable", "partial_result"]
+    message: str
+    fields: list[str] = Field(default_factory=list)
+    step_id: str | None = None
+    tool_run_id: str | None = None
+    evidence_ids: list[str] = Field(default_factory=list)
 
 
 class PlaybookResult(BaseModel):
     state: S
     missing_data: list[str]
     escalation_reasons: list[str]
+    telemetry_gaps: list[TelemetryGap] = Field(default_factory=list)
+    confidence_cap: Confidence | None = None
 
 
 def _planned_steps(
@@ -45,6 +57,10 @@ def _planned_steps(
     return steps
 
 
+def _missing_value(value: object) -> bool:
+    return value is MISSING or value is None or (isinstance(value, str) and not value.strip())
+
+
 def _resolve_args(step: Step, facts: dict, context: dict) -> tuple[dict[str, Any], list[str]]:
     args = {}
     missing = []
@@ -56,7 +72,7 @@ def _resolve_args(step: Step, facts: dict, context: dict) -> tuple[dict[str, Any
                 else (context, value.from_step)
             )
             value = lookup(source, path)
-            if value is MISSING or value is None:
+            if _missing_value(value):
                 missing.append(path)
                 continue
         args[name] = value
@@ -112,13 +128,19 @@ def _run(
         context.pop(step.id, None)
     context["facts"] = facts
 
-    missing = [path for path in playbook.required_data if lookup(facts, path) in (MISSING, None)]
-    pause_reason = "Faltan datos requeridos por el playbook" if missing else None
-    if not missing:
+    missing = [path for path in playbook.required_data if _missing_value(lookup(facts, path))]
+    gaps = []
+    pause_reason = None
+    if missing:
+        pause_reason = "Faltan datos requeridos por el playbook"
+        gaps.append(TelemetryGap(kind="missing_input", message=pause_reason, fields=missing))
+    else:
         if case.state != S.RECOLECTANDO:
             states.transition(conn, case_id, S.RECOLECTANDO)
         for step in steps:
-            pause_reason, missing = _run_step(conn, case_id, step, facts, context, runner)
+            gap, pause_reason = _run_step(conn, case_id, step, facts, context, runner)
+            if gap is not None:
+                gaps.append(gap)
             if pause_reason:
                 break
 
@@ -128,7 +150,21 @@ def _run(
     current = states.get(conn, case_id).state
     if pause_reason and current != S.ESPERANDO_ANALISTA:
         current = states.transition(conn, case_id, S.ESPERANDO_ANALISTA, reason=pause_reason).state
-    result = PlaybookResult(state=current, missing_data=missing, escalation_reasons=escalation)
+    confidence_cap = Confidence.LOW if gaps else None
+    for gap in gaps:
+        ledger.append(
+            conn,
+            case_id,
+            "telemetry_gap",
+            identity | gap.model_dump(mode="json") | {"confidence_cap": Confidence.LOW.value},
+        )
+    result = PlaybookResult(
+        state=current,
+        missing_data=list(dict.fromkeys(path for gap in gaps for path in gap.fields)),
+        escalation_reasons=escalation,
+        telemetry_gaps=gaps,
+        confidence_cap=confidence_cap,
+    )
     ledger.append(conn, case_id, "playbook_finished", identity | result.model_dump(mode="json"))
     return result
 
@@ -140,18 +176,23 @@ def _run_step(
     facts: dict,
     context: dict,
     runner: ToolRunner,
-) -> tuple[str | None, list[str]]:
+) -> tuple[TelemetryGap | None, str | None]:
     audit = {"step_id": step.id, "tool": step.tool}
     if step.when is not None and not step.when.matches(context):
         ledger.append(conn, case_id, "playbook_step", audit | {"status": "skipped"})
-        return None, []
+        return None, None
 
     args, missing = _resolve_args(step, facts, context)
     if missing:
         ledger.append(
             conn, case_id, "playbook_step", audit | {"status": "missing_data", "fields": missing}
         )
-        return (f"Faltan datos para {step.id}", missing) if step.required else (None, [])
+        if not step.required:
+            return None, None
+        reason = f"Faltan datos para el paso requerido {step.id}"
+        return TelemetryGap(
+            kind="missing_input", message=reason, fields=missing, step_id=step.id
+        ), reason
 
     run = runner.run(conn, case_id, step.tool, args)
     ledger.append(
@@ -165,10 +206,34 @@ def _run_step(
             "evidence_ids": run.evidence_ids,
         },
     )
-    if states.get(conn, case_id).state == S.ESPERANDO_ANALISTA:
-        return "La herramienta pausó la investigación", []
+    gap = _result_gap(step, run)
     if run.status not in _INCOMPLETE:
         context[step.id] = run.summary
-    elif step.required:
-        return f"El paso requerido {step.id} no pudo completarse", []
-    return None, []
+    if states.get(conn, case_id).state == S.ESPERANDO_ANALISTA:
+        return gap, "La herramienta pausó la investigación"
+    if gap is not None and gap.kind != "partial_result":
+        return gap, gap.message
+    return gap, None
+
+
+def _result_gap(step: Step, run: ToolResult) -> TelemetryGap | None:
+    if not step.required:
+        return None
+    if run.status in _INCOMPLETE:
+        kind = "step_unavailable"
+        message = f"El paso requerido {step.id} no pudo completarse"
+    elif run.status == ToolStatus.NO_RESULTS and step.requires_records:
+        kind = "missing_records"
+        message = f"El paso {step.id} no encontró registros de la fuente requerida en el alcance consultado"
+    elif run.status == ToolStatus.PARTIAL:
+        kind = "partial_result"
+        message = f"El paso requerido {step.id} devolvió resultados parciales"
+    else:
+        return None
+    return TelemetryGap(
+        kind=kind,
+        message=message,
+        step_id=step.id,
+        tool_run_id=run.tool_run_id,
+        evidence_ids=run.evidence_ids,
+    )

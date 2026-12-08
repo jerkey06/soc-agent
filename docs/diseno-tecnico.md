@@ -179,7 +179,12 @@ origen y una ventana provista por quien abre la investigación. Con cinco fallos
 inicio de sesión exitoso posterior al quinto fallo dentro de la misma ventana. La coincidencia
 o la criticidad alta del activo generan una recomendación de escalamiento para revisión humana.
 
-Las condiciones se evalúan con un intérprete restringido, sin `eval`. Un dato requerido ausente genera un registro de telemetría faltante con su efecto en la confianza. Los activos se importan desde CSV o YAML. La línea de tiempo ordena por `time_utc`, conserva el original y marca desfases entre fuentes.
+Las condiciones se evalúan con un intérprete restringido, sin `eval`. En fuerza bruta,
+un paso inicial comprueba que haya algún inicio de sesión normalizado del equipo dentro de
+la ventana. El resultado indica presencia de registros, con independencia de cuántos fallos
+coincidan con la alerta. Una carencia obligatoria se registra como `telemetry_gap` en el ledger
+y limita la confianza a baja. Los resultados parciales de pasos obligatorios también limitan
+la confianza y permiten continuar con los datos disponibles. Los activos se importan desde CSV o YAML. La línea de tiempo ordena por `time_utc`, conserva el original y marca desfases entre fuentes.
 
 Las correcciones del analista se guardan con la regla asociada y la justificación. En el MVP solo se consultan; no cambian políticas.
 
