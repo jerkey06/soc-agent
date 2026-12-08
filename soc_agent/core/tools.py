@@ -21,6 +21,7 @@ from soc_agent.domain.models import ToolStatus
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.storage.tables import artifact, evidence, tool_run
+from soc_agent.tools import artifact as artifact_tool
 from soc_agent.tools.contract import Permission, ToolFn, ToolOutput, ToolResult, ToolSpec
 
 MAX_ITEMS = 10  # elementos por lista que ve el LLM
@@ -47,6 +48,13 @@ class ToolRegistry:
 
     def specs(self) -> list[ToolSpec]:
         return [spec for spec, _ in self._tools.values()]
+
+
+def default_registry() -> ToolRegistry:
+    """Las herramientas del producto. Cada herramienta nueva se añade aquí."""
+    registry = ToolRegistry()
+    registry.register(artifact_tool.SPEC, artifact_tool.describe)
+    return registry
 
 
 def bound_summary(value: Any) -> tuple[Any, bool]:
