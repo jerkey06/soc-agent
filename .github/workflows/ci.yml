@@ -37,6 +37,19 @@ jobs:
       - run: python -m venv /tmp/runtime && /tmp/runtime/bin/pip install .
       - run: /tmp/runtime/bin/python scripts/check_licenses.py
 
+  compose:
+    name: Docker Compose (app + PostgreSQL)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Contraseña desechable para la base de pruebas
+        run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+      - run: docker compose up -d --wait db
+      - run: docker compose exec -T db psql -U soc_owner -d soc_agent -c "select version();"
+      - run: docker compose run --rm --build app
+      - if: always()
+        run: docker compose down -v
+
   secrets:
     name: Escaneo de secretos
     runs-on: ubuntu-latest

@@ -1,0 +1,33 @@
+# Entorno local del MVP: aplicación + PostgreSQL (diseño técnico §10).
+# El ejecutor aislado de TShark se añade en H4-01.
+name: soc-agent
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-soc_agent}
+      POSTGRES_USER: ${POSTGRES_USER:-soc_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env (ver .env.example)}
+    volumes:
+      - db-data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432" # solo localhost, nunca expuesto en la red
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    environment:
+      SOC_DATABASE_URL: postgresql://${POSTGRES_USER:-soc_owner}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-soc_agent}
+    depends_on:
+      db:
+        condition: service_healthy
+    # shortcut: todavía no hay CLI; H1-14 sustituye esto por el comando `soc`.
+    command: ["python", "-c", "import soc_agent; print('soc-agent', soc_agent.__version__)"]
+
+volumes:
+  db-data:
