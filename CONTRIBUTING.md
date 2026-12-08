@@ -1,0 +1,40 @@
+# Cómo contribuir
+
+El diseño y el plan están en [`docs/`](docs/): [PRD](docs/prd.md), [diseño técnico](docs/diseno-tecnico.md) y [plan de desarrollo](docs/plan-desarrollo.md). Cada tarea del plan es una issue con su ID (por ejemplo `H1-04`).
+
+## Entorno
+
+Requiere Python 3.12 o superior (y pip 25.1 o superior, para `--group`).
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e . --group dev
+pytest
+ruff check .
+```
+
+## Flujo de trabajo
+
+- Una rama por tarea, con el ID en el nombre: `h1-04-modelos-de-dominio`.
+- El PR enlaza su issue (`Closes #11`) y necesita la CI en verde.
+- Los cambios en el ledger, el validador, los permisos de herramientas o los conectores externos requieren una revisión de seguridad explícita.
+
+## Definición de terminado
+
+- Pruebas unitarias o de integración para la lógica nueva.
+- Sin secretos ni datos reales.
+- Documentación mínima de la interfaz pública.
+- Si cambia un playbook o un prompt: evaluación ejecutada y umbrales cumplidos.
+
+## Reglas del proyecto
+
+- **Dependencias entre paquetes:** `soc_agent.domain` no importa nada interno; `cli` y `api` solo llaman a `app`; `tools` no conoce al LLM.
+- **Sin herramientas `restricted`:** bloquear IP, aislar equipos o modificar reglas SIEM no existe como código en el MVP.
+- **Solo datos sintéticos o redistribuibles** en el repositorio. Nunca logs reales de una organización.
+- **Licencias de terceros:** no importar código GPL (por ejemplo Scapy) en el paquete. Al incorporar MITRE ATT&CK, reglas de SigmaHQ u otro componente que exija atribución, añadirla en `NOTICE`.
+- **Versiones:** prompts, playbooks, parsers y el esquema de reporte llevan versión.
+
+## Licencia
+
+Al contribuir aceptas que tu aporte se publique bajo la [licencia Apache-2.0](LICENSE).
