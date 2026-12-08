@@ -3,8 +3,9 @@
 from enum import StrEnum
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import INET, JSONB
 
+from soc_agent.domain.events import TzSource
 from soc_agent.domain.models import (
     Classification,
     Confidence,
@@ -144,4 +145,34 @@ human_action = sa.Table(
     sa.Column("action", sa.String(64), nullable=False),
     sa.Column("reason", sa.Text),
     _ts("created_at"),
+)
+
+# Eventos normalizados (H2-01). Inmutables: soc_app solo tiene SELECT e INSERT.
+event = sa.Table(
+    "event",
+    metadata,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("investigation_id", sa.ForeignKey("investigation.id"), nullable=False),
+    sa.Column("artifact_id", sa.ForeignKey("artifact.id"), nullable=False),
+    sa.Column("source_ref", sa.String(128), nullable=False),
+    _ts("time_utc"),
+    sa.Column("time_original", sa.Text, nullable=False),
+    sa.Column("tz_source", _enum(TzSource, "tz_source"), nullable=False),
+    sa.Column("class_uid", sa.Integer, nullable=False),
+    sa.Column("activity_id", sa.Integer),
+    sa.Column("status_id", sa.Integer),
+    sa.Column("host", sa.Text),
+    sa.Column("user", sa.Text),
+    sa.Column("src_ip", INET),
+    sa.Column("dst_ip", INET),
+    sa.Column("process", sa.Text),
+    sa.Column("attributes", JSONB, nullable=False),
+    sa.Column("parser", sa.String(64), nullable=False),
+    sa.Column("raw", sa.Text, nullable=False),
+    # Un mismo registro no se ingiere dos veces con el mismo parser.
+    sa.UniqueConstraint("artifact_id", "source_ref", "parser", name="uq_event_origin"),
+    # Los filtros de logs.query (H2-04) y el orden de la línea de tiempo (H2-10).
+    sa.Index("ix_event_case_time", "investigation_id", "time_utc"),
+    sa.Index("ix_event_case_user", "investigation_id", "user"),
+    sa.Index("ix_event_case_src_ip", "investigation_id", "src_ip"),
 )
