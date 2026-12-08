@@ -12,7 +12,7 @@ from soc_agent.core import states
 from soc_agent.core.playbook_runner import PlaybookResult
 from soc_agent.domain.assessment import AssessmentFacts, AssessmentResult
 from soc_agent.domain.findings import FindingResult
-from soc_agent.domain.models import Alert, Artifact, Evidence, LedgerEntry, ToolRun
+from soc_agent.domain.models import Alert, Artifact, Evidence, LedgerEntry, ToolRun, ToolStatus
 from soc_agent.domain.models import InvestigationState as State
 from soc_agent.evidence import ledger
 from soc_agent.reporting.models import (
@@ -30,6 +30,7 @@ from soc_agent.reporting.models import (
     ReportEvidence,
     ReportLanguage,
 )
+from soc_agent.reporting.validation import validate_report
 from soc_agent.storage.tables import alert, artifact, evidence, tool_run
 from soc_agent.tools.logs.query import QueryPage
 
@@ -46,6 +47,8 @@ _MESSAGES = {
         "unsupported": "Afirmaciones excluidas por falta de respaldo ({count}).",
         "collect": "Solicitar la telemetría requerida antes de cerrar el caso.",
         "escalation": "Revisar las condiciones de escalamiento con el analista.",
+        "tool_gap": "Consulta con resultados parciales o sin resultado utilizable ({run}).",
+        "tool_rejected": "Consulta rechazada. Motivo registrado en la entrada del ledger {seq}.",
     },
     "en": {
         "pending": "Classification is pending assessment.",
@@ -57,6 +60,8 @@ _MESSAGES = {
         "unsupported": "Claims excluded for lack of support ({count}).",
         "collect": "Request the required telemetry before closing the case.",
         "escalation": "Review the escalation conditions with the analyst.",
+        "tool_gap": "Query with partial or unusable results ({run}).",
+        "tool_rejected": "Query rejected. The reason is recorded in ledger entry {seq}.",
     },
 }
 
@@ -159,6 +164,7 @@ def build_incident_report(
     payload = first_alert.payload if first_alert is not None else {}
     timeline = case_timeline(conn, case_id, limit=timeline_limit)
     entries = ledger.entries(conn, case_id)
+    report_evidence = _evidence(conn, case_id)
     current = _current_run(entries)
     findings, unsupported = _findings(current)
 
@@ -181,6 +187,16 @@ def build_incident_report(
         for message in entry.content.get("limitations", [])
     ]
     limitations.extend(gaps)
+    limitations.extend(
+        messages["tool_gap"].format(run=run.id)
+        for run in report_evidence.queries
+        if run.status in {None, ToolStatus.PARTIAL, ToolStatus.ERROR, ToolStatus.UNAVAILABLE}
+    )
+    limitations.extend(
+        messages["tool_rejected"].format(seq=entry.seq)
+        for entry in current
+        if entry.entry_type == "tool_rejected"
+    )
     if assessment:
         limitations.extend(assessment.limitations)
     else:
@@ -244,7 +260,7 @@ def build_incident_report(
         mitre_attack_mapping=[],
         investigation_timeline=QueryPage(events=timeline.events, next_cursor=timeline.next_cursor),
         investigation_findings=findings,
-        evidence=_evidence(conn, case_id),
+        evidence=report_evidence,
         impact_assessment=ImpactAssessment(confirmed=facts.observed_impact, potential=None),
         recommendations=recommendations,
         escalation_notes=EscalationNotes(
@@ -255,6 +271,18 @@ def build_incident_report(
     )
 
 
+def validate_incident_report(conn: Connection, case_id: str, report: IncidentReport) -> None:
+    """Contrasta un borrador editado contra una lectura nueva del caso."""
+    reference = build_incident_report(
+        conn,
+        case_id,
+        language=report.language,
+        confidentiality=report.document_information.confidentiality,
+        timeline_limit=max(1, min(100, len(report.investigation_timeline.events))),
+    )
+    validate_report(report, reference)
+
+
 def export_incident_report_json(
     conn: Connection,
     case_id: str,
@@ -263,10 +291,12 @@ def export_incident_report_json(
     confidentiality: Confidentiality = "internal",
     timeline_limit: int = 100,
 ) -> str:
-    return build_incident_report(
+    report = build_incident_report(
         conn,
         case_id,
         language=language,
         confidentiality=confidentiality,
         timeline_limit=timeline_limit,
-    ).to_json()
+    )
+    validate_report(report, report)
+    return report.to_json()
