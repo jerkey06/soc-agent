@@ -41,6 +41,14 @@ alembic check                    # falla si tables.py y las migraciones no coinc
 
 Con `SOC_DATABASE_URL` definida, `pytest` también aplica, verifica y revierte las migraciones en esa base. Usa una base desechable.
 
+**Rol de la aplicación.** Las migraciones corren con el dueño de las tablas. La aplicación usa un usuario miembro del rol `soc_app`, que tiene `SELECT`/`INSERT`/`UPDATE` en las tablas del caso, solo `SELECT`/`INSERT` en `ledger_entry` y ningún `DELETE`. Para crear ese usuario:
+
+```sql
+CREATE ROLE soc_app_user LOGIN PASSWORD '<clave>' IN ROLE soc_app;
+```
+
+Toda migración que cree una tabla debe dar sus permisos a `soc_app` (ver `0002`).
+
 ## Flujo de trabajo
 
 - Una rama por tarea, con el ID en el nombre: `h1-04-modelos-de-dominio`.
