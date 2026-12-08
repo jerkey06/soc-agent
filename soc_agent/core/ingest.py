@@ -15,10 +15,26 @@ from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.observability import log_context
 from soc_agent.storage.tables import artifact, event
-from soc_agent.tools.logs import linux_auth
+from soc_agent.tools.logs import linux_auth, windows_security
 
 log = logging.getLogger(__name__)
-PARSERS = {linux_auth.NAME: linux_auth}
+
+# nombre → (nombre@versión, fábrica(case_id, artifact_id, year, tz)); year y tz solo
+# los usa el syslog clásico, que no trae año ni zona horaria.
+PARSERS = {
+    linux_auth.NAME: (
+        linux_auth.PARSER,
+        lambda case, art, year, tz: linux_auth.LinuxAuthParser(
+            linux_auth.Options(case, art, year=year, tz=tz)
+        ),
+    ),
+    windows_security.NAME: (
+        windows_security.PARSER,
+        lambda case, art, year, tz: windows_security.WindowsSecurityParser(
+            windows_security.Options(case, art)
+        ),
+    ),
+}
 
 
 def ingest(
@@ -31,9 +47,9 @@ def ingest(
     tz: tzinfo | None = None,
 ) -> dict:
     """Normaliza el artefacto con el parser y devuelve el contenido de la entrada del ledger."""
-    module = PARSERS.get(parser_name)
-    if module is None:
+    if parser_name not in PARSERS:
         raise ValueError(f"Parser desconocido: {parser_name}. Disponibles: {', '.join(PARSERS)}")
+    versioned, make = PARSERS[parser_name]
     row = conn.execute(
         sa.select(artifact.c.sha256).where(
             artifact.c.id == artifact_id, artifact.c.investigation_id == case_id
@@ -43,22 +59,22 @@ def ingest(
         raise LookupError(f"El artefacto {artifact_id} no pertenece al caso {case_id}")
     done = conn.execute(
         sa.select(sa.literal(1))
-        .where(event.c.artifact_id == artifact_id, event.c.parser == module.PARSER)
+        .where(event.c.artifact_id == artifact_id, event.c.parser == versioned)
         .limit(1)
     ).first()
     if done is not None:
-        raise ValueError(f"{artifact_id} ya se ingirió con {module.PARSER}")
+        raise ValueError(f"{artifact_id} ya se ingirió con {versioned}")
 
-    parser = module.LinuxAuthParser(module.Options(case_id, artifact_id, year=year, tz=tz))
+    parser = make(case_id, artifact_id, year, tz)
     with store.open(row.sha256) as f:
         count, digest = store_events(conn, parser.parse(f))
     stats = parser.stats
     content = {
         "artifact_id": artifact_id,
-        "parser": module.PARSER,
+        "parser": versioned,
         "count": count,
         "events_sha256": digest,
-        "lines": stats.lines,
+        "records": stats.records,
         "unrecognized": stats.unrecognized,
         "formats": sorted(stats.formats),
         "limitations": stats.limitations(artifact_id),

@@ -55,7 +55,7 @@ def test_auth_log_patterns_and_status():
         ("line:8", "failed", OcsfStatus.FAILURE),
         ("line:9", "session_opened", OcsfStatus.OTHER),
     ]
-    assert stats.lines == 11 and stats.events == 11 and stats.unrecognized == 2
+    assert stats.records == 11 and stats.events == 11 and stats.unrecognized == 2
     assert all(e.parser == PARSER and e.tz_source is TzSource.ASSUMED for e in events)
 
     invalid = events[2]

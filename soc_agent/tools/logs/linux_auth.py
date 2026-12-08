@@ -112,7 +112,7 @@ class Options:
 
 @dataclass
 class Stats:
-    lines: int = 0
+    records: int = 0  # líneas no vacías
     events: int = 0
     unrecognized: int = 0
     assumed_tz: int = 0
@@ -123,7 +123,7 @@ class Stats:
         out = []
         if self.unrecognized:
             out.append(
-                f"{self.unrecognized} de {self.lines} líneas de {artifact_id} no coinciden con "
+                f"{self.unrecognized} de {self.records} líneas de {artifact_id} no coinciden con "
                 f"los patrones de {PARSER} y no se analizaron"
             )
         if self.assumed_year is not None:
@@ -162,7 +162,7 @@ class LinuxAuthParser:
             text = text.rstrip("\r\n").replace("\x00", "\ufffd")
             if not text.strip():
                 continue
-            self.stats.lines += 1
+            self.stats.records += 1
             line = self._split(number, text)
             events = list(self._events(line)) if line else []
             if not events:
