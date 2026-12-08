@@ -1,0 +1,272 @@
+"""Ensambla y exporta un borrador del informe a partir de datos del caso."""
+
+import secrets
+from datetime import UTC, datetime
+
+import sqlalchemy as sa
+from pydantic import AwareDatetime, TypeAdapter, ValidationError
+from sqlalchemy.engine import Connection
+
+from soc_agent.app.timeline import case_timeline
+from soc_agent.core import states
+from soc_agent.core.playbook_runner import PlaybookResult
+from soc_agent.domain.assessment import AssessmentFacts, AssessmentResult
+from soc_agent.domain.findings import FindingResult
+from soc_agent.domain.models import Alert, Artifact, Evidence, LedgerEntry, ToolRun
+from soc_agent.domain.models import InvestigationState as State
+from soc_agent.evidence import ledger
+from soc_agent.reporting.models import (
+    Conclusion,
+    Confidentiality,
+    DocumentInformation,
+    EscalationNotes,
+    ExecutiveSummary,
+    ImpactAssessment,
+    IncidentClassification,
+    IncidentDetails,
+    IncidentReport,
+    InvestigationFinding,
+    Recommendation,
+    ReportEvidence,
+    ReportLanguage,
+)
+from soc_agent.storage.tables import alert, artifact, evidence, tool_run
+from soc_agent.tools.logs.query import QueryPage
+
+_ASSESSED = {State.ANALIZADA, State.EN_REVISION, State.CERRADA, State.ESCALADA}
+_AWARE_DATETIME = TypeAdapter(AwareDatetime)
+_MESSAGES = {
+    "es": {
+        "pending": "La clasificación está pendiente de evaluación.",
+        "assessed": "La clasificación registrada y sus evidencias están disponibles para revisión.",
+        "no_alert": "El caso carece de una alerta registrada.",
+        "no_assets": "El caso carece de un inventario confirmado de activos afectados.",
+        "timezone": "Hay eventos cuya zona horaria se supuso UTC.",
+        "truncated": "La línea de tiempo muestra una página. Usa el cursor para consultar la continuación.",
+        "unsupported": "Afirmaciones excluidas por falta de respaldo ({count}).",
+        "collect": "Solicitar la telemetría requerida antes de cerrar el caso.",
+        "escalation": "Revisar las condiciones de escalamiento con el analista.",
+    },
+    "en": {
+        "pending": "Classification is pending assessment.",
+        "assessed": "The recorded classification and its evidence are available for review.",
+        "no_alert": "The case has no recorded alert.",
+        "no_assets": "The case has no confirmed inventory of affected assets.",
+        "timezone": "Some events use an assumed UTC time zone.",
+        "truncated": "The timeline shows one page. Use the cursor to retrieve the remaining events.",
+        "unsupported": "Claims excluded for lack of support ({count}).",
+        "collect": "Request the required telemetry before closing the case.",
+        "escalation": "Review the escalation conditions with the analyst.",
+    },
+}
+
+
+def _last(entries: list[LedgerEntry], kind: str) -> LedgerEntry | None:
+    return next((entry for entry in reversed(entries) if entry.entry_type == kind), None)
+
+
+def _current_run(entries: list[LedgerEntry]) -> list[LedgerEntry]:
+    start = next(
+        (
+            index
+            for index, entry in reversed(list(enumerate(entries)))
+            if entry.entry_type == "state_changed" and entry.content.get("to") == State.RECOLECTANDO
+        ),
+        -1,
+    )
+    return entries[start + 1 :]
+
+
+def _findings(entries: list[LedgerEntry]) -> tuple[list[InvestigationFinding], int]:
+    findings = []
+    unsupported = 0
+    for entry in entries:
+        if entry.entry_type != "finding_validation":
+            continue
+        result = FindingResult.model_validate(entry.content)
+        claim = result.attempts[-1].claim
+        if result.status == "validated" and claim is not None:
+            findings.append(InvestigationFinding(ledger_seq=entry.seq, **claim.model_dump()))
+        else:
+            unsupported += 1
+    return findings, unsupported
+
+
+def _text(data: dict, field: str) -> str | None:
+    item = data.get(field)
+    return item if isinstance(item, str) and item.strip() else None
+
+
+def _timestamp(data: dict, field: str) -> datetime | None:
+    item = _text(data, field)
+    if item is None:
+        return None
+    try:
+        return _AWARE_DATETIME.validate_python(item)
+    except ValidationError:
+        return None
+
+
+def _alert(conn: Connection, case_id: str) -> Alert | None:
+    row = (
+        conn.execute(
+            sa.select(alert)
+            .where(alert.c.investigation_id == case_id)
+            .order_by(alert.c.received_at, alert.c.id)
+            .limit(1)
+        )
+        .mappings()
+        .first()
+    )
+    return Alert.model_validate(row) if row is not None else None
+
+
+def _evidence(conn: Connection, case_id: str) -> ReportEvidence:
+    artifacts = conn.execute(
+        sa.select(artifact)
+        .where(artifact.c.investigation_id == case_id)
+        .order_by(artifact.c.added_at, artifact.c.id)
+    ).mappings()
+    queries = conn.execute(
+        sa.select(tool_run)
+        .where(tool_run.c.investigation_id == case_id)
+        .order_by(tool_run.c.started_at, tool_run.c.id)
+    ).mappings()
+    results = conn.execute(
+        sa.select(evidence)
+        .where(evidence.c.investigation_id == case_id)
+        .order_by(evidence.c.created_at, evidence.c.id)
+    ).mappings()
+    return ReportEvidence(
+        artifacts=[Artifact.model_validate(row) for row in artifacts],
+        queries=[ToolRun.model_validate(row) for row in queries],
+        results=[Evidence.model_validate(row) for row in results],
+    )
+
+
+def build_incident_report(
+    conn: Connection,
+    case_id: str,
+    *,
+    language: ReportLanguage = "es",
+    confidentiality: Confidentiality = "internal",
+    timeline_limit: int = 100,
+) -> IncidentReport:
+    """Lee el caso dentro de la transacción del llamador y construye un borrador."""
+    case = states.get(conn, case_id, lock=True)
+    messages = _MESSAGES[language]
+    first_alert = _alert(conn, case_id)
+    payload = first_alert.payload if first_alert is not None else {}
+    timeline = case_timeline(conn, case_id, limit=timeline_limit)
+    entries = ledger.entries(conn, case_id)
+    current = _current_run(entries)
+    findings, unsupported = _findings(current)
+
+    decision = _last(current, "case_assessment") if case.state in _ASSESSED else None
+    assessment = AssessmentResult.model_validate(decision.content) if decision else None
+    facts = (
+        AssessmentFacts.model_validate(decision.content["facts"]) if decision else AssessmentFacts()
+    )
+    outcome = assessment.classification if assessment else None
+    playbook_entry = _last(current, "playbook_finished")
+    playbook = PlaybookResult.model_validate(playbook_entry.content) if playbook_entry else None
+    escalation = playbook.escalation_reasons if playbook else []
+    gaps = [gap.message for gap in playbook.telemetry_gaps] if playbook else []
+    summary = messages["assessed"] if assessment else messages["pending"]
+
+    limitations = [
+        message
+        for entry in entries
+        if entry.entry_type == "events_ingested"
+        for message in entry.content.get("limitations", [])
+    ]
+    limitations.extend(gaps)
+    if assessment:
+        limitations.extend(assessment.limitations)
+    else:
+        limitations.append(summary)
+    if first_alert is None:
+        limitations.append(messages["no_alert"])
+    limitations.append(messages["no_assets"])
+    if timeline.next_cursor is not None:
+        limitations.append(messages["truncated"])
+    if any(item.tz_source == "assumed" for item in timeline.events):
+        limitations.append(messages["timezone"])
+    if unsupported:
+        limitations.append(messages["unsupported"].format(count=unsupported))
+
+    recommendations = []
+    if gaps:
+        recommendations.append(Recommendation(action=messages["collect"]))
+    if escalation:
+        recommendations.append(Recommendation(action=messages["escalation"]))
+    transition = _last(entries, "state_changed")
+    analyst_note = (
+        _text(transition.content, "reason") if transition and case.state == State.ESCALADA else None
+    )
+    return IncidentReport(
+        language=language,
+        document_information=DocumentInformation(
+            incident_id=case_id,
+            report_id=f"RPT-{secrets.token_hex(8)}",
+            generated_at=datetime.now(UTC),
+            confidentiality=confidentiality,
+            incident_state=case.state,
+            responsible_analyst=case.analyst,
+        ),
+        executive_summary=ExecutiveSummary(
+            what_happened=next((f.claim for f in findings if f.kind == "observed"), None),
+            what_was_detected=first_alert.rule if first_alert else None,
+            affected_assets=[],
+            potential_impact=None,
+            investigation_status=case.state,
+        ),
+        incident_classification=IncidentClassification(
+            category=_text(payload, "alert_category"),
+            severity=assessment.severity if assessment else None,
+            priority=None,
+            state=case.state,
+            classification=outcome,
+            confidence=assessment.confidence if assessment else None,
+            rule=assessment.rule if assessment else None,
+            decision_ledger_seq=decision.seq if decision else None,
+        ),
+        incident_details=IncidentDetails(
+            detected_at=_timestamp(payload, "detected_at"),
+            estimated_start_at=_timestamp(payload, "estimated_start_at"),
+            alert_received_at=first_alert.received_at if first_alert else None,
+            detection_source=first_alert.source if first_alert else None,
+            system=_text(payload, "target_host"),
+            affected_user=_text(payload, "target_account"),
+        ),
+        affected_assets=[],
+        indicators_of_compromise=[],
+        mitre_attack_mapping=[],
+        investigation_timeline=QueryPage(events=timeline.events, next_cursor=timeline.next_cursor),
+        investigation_findings=findings,
+        evidence=_evidence(conn, case_id),
+        impact_assessment=ImpactAssessment(confirmed=facts.observed_impact, potential=None),
+        recommendations=recommendations,
+        escalation_notes=EscalationNotes(
+            recommended=bool(escalation), reasons=escalation, analyst_note=analyst_note
+        ),
+        investigation_limitations=list(dict.fromkeys(limitations)),
+        conclusion=Conclusion(classification=outcome, summary=summary),
+    )
+
+
+def export_incident_report_json(
+    conn: Connection,
+    case_id: str,
+    *,
+    language: ReportLanguage = "es",
+    confidentiality: Confidentiality = "internal",
+    timeline_limit: int = 100,
+) -> str:
+    return build_incident_report(
+        conn,
+        case_id,
+        language=language,
+        confidentiality=confidentiality,
+        timeline_limit=timeline_limit,
+    ).to_json()
