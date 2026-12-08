@@ -49,6 +49,15 @@ CREATE ROLE soc_app_user LOGIN PASSWORD '<clave>' IN ROLE soc_app;
 
 Toda migración que cree una tabla debe dar sus permisos a `soc_app` (ver `0002`).
 
+### CLI
+
+`soc` lee su configuración del entorno: `SOC_DATABASE_URL` (usuario de `soc_app`) y `SOC_ARTIFACT_DIR` (raíz del almacén de originales).
+
+```bash
+soc verify INC-00142             # código de salida 0 íntegro, 1 con problemas, 2 error
+soc verify INC-00142 --json
+```
+
 ## Flujo de trabajo
 
 - Una rama por tarea, con el ID en el nombre: `h1-04-modelos-de-dominio`.
