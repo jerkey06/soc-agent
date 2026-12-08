@@ -16,6 +16,7 @@ from rich.text import Text
 
 from soc_agent import observability
 from soc_agent.app import cases, models, workspace
+from soc_agent.app import timeline as timeline_app
 from soc_agent.app import verify as verify_app
 from soc_agent.domain.models import DataPolicy
 
@@ -292,6 +293,53 @@ def verify(
     else:
         _show_report(report)
     raise typer.Exit(0 if report.ok else 1)
+
+
+@app.command()
+def timeline(
+    case_id: Annotated[str, typer.Argument(help="ID del caso")],
+    limit: Annotated[int, typer.Option(min=1, max=100, help="Eventos por página")] = 50,
+    cursor: Annotated[
+        str | None, typer.Option(help="Objeto JSON next_cursor de la página anterior")
+    ] = None,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Muestra los eventos del caso por hora UTC y conserva la hora de cada fuente."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                page = timeline_app.case_timeline(conn, case_id, limit=limit, cursor=cursor)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(page.model_dump_json(indent=2))
+        return
+    if not page.events:
+        console.print("No hay eventos en esta página del caso.")
+        return
+
+    table = Table("Hora UTC", "Hora original", "Zona", "Equipo", "Usuario", "Resultado", "Origen")
+    for item in page.events:
+        table.add_row(
+            item.time_utc.isoformat(),
+            Text(item.time_original),
+            item.tz_source.value,
+            Text(item.host or "—"),
+            Text(item.user or "—"),
+            {0: "Desconocido", 1: "Éxito", 2: "Fallo", 99: "Otro"}.get(item.status_id, "—"),
+            Text(f"{item.artifact_id} · {item.source_ref} ({item.parser})"),
+        )
+    console.print(table)
+    if any(item.tz_source == "assumed" for item in page.events):
+        console.print("Zona desconocida en algunos registros. Se supuso UTC al normalizarlos.")
+    if page.next_cursor is not None:
+        console.print("Cursor para la página siguiente")
+        console.print(page.next_cursor.model_dump_json(), markup=False)
 
 
 @app.command()

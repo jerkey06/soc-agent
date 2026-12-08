@@ -8,11 +8,13 @@ import pytest
 import sqlalchemy as sa
 from typer.testing import CliRunner
 
-from soc_agent.app import cases, workspace
+from soc_agent.app import cases, timeline, workspace
 from soc_agent.cli import main as cli_main
 from soc_agent.cli.main import app
 from soc_agent.core import states
+from soc_agent.core.ingest import ingest
 from soc_agent.domain.models import Investigation
+from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.storage.tables import investigation, ledger_entry
 
@@ -147,3 +149,66 @@ def test_closed_case_rejects_artifacts(conn, monkeypatch, tmp_path):
     sample.write_text("hola")
     with pytest.raises(ValueError, match="ya no admite cambios"):
         cases.add_artifact(conn, ArtifactStore(tmp_path / "s"), case.id, sample)
+
+
+def test_timeline_paginates_utc_order_and_keeps_source_times(conn, monkeypatch, tmp_path):
+    case_id = "INC-TEST-1"
+    store = ArtifactStore(tmp_path / "store")
+    _use(monkeypatch, FakeWorkspace(conn, store))
+    sample = tmp_path / "auth.log"
+    hours = [
+        "2026-12-08T15:00:00+02:00",
+        "Dec  8 11:59:00",
+        "2026-12-08T07:00:00-06:00",
+    ]
+    sample.write_text(
+        "\n".join(
+            f"{time} srv sshd[1]: Accepted password for ana from 203.0.113.7 port 22 ssh2"
+            for time in hours
+        ),
+        encoding="utf-8",
+    )
+    artifact = cases.add_artifact(conn, store, case_id, sample)
+    ingest(conn, store, case_id, artifact.id, "linux_auth", year=2026)
+    other = states.create(conn)
+    foreign = cases.add_artifact(conn, store, other.id, sample)
+    ingest(conn, store, other.id, foreign.id, "linux_auth", year=2026)
+    previous = ledger.entries(conn, case_id)
+
+    args = ["timeline", case_id, "--json", "--limit", "2"]
+    first = runner.invoke(app, args)
+    assert first.exit_code == 0, first.output
+    page = json.loads(first.output)
+    assert page["case_id"] == case_id
+    assert [e["time_original"] for e in page["events"]] == [hours[1], hours[0]]
+    assert page["events"][0]["tz_source"] == "assumed"
+    assert page["events"][1]["tz_source"] == "explicit"
+    assert page["events"][0]["source_ref"] == "line:2"
+
+    second = runner.invoke(app, [*args, "--cursor", json.dumps(page["next_cursor"])])
+    assert second.exit_code == 0, second.output
+    tail = json.loads(second.output)
+    (event,) = tail["events"]
+    assert event["time_original"] == hours[2] and event["source_ref"] == "line:3"
+    assert event["artifact_id"] == artifact.id
+    assert event["time_utc"] == page["events"][1]["time_utc"] == "2026-12-08T13:00:00Z"
+    assert tail["next_cursor"] is None
+    assert ledger.entries(conn, case_id) == previous
+
+    rendered = runner.invoke(app, ["timeline", case_id])
+    assert rendered.exit_code == 0 and "Zona desconocida" in rendered.output
+    assert "line:2" in rendered.output
+
+
+def test_timeline_distinguishes_unknown_and_empty_cases(conn):
+    with pytest.raises(LookupError, match="No existe el caso"):
+        timeline.case_timeline(conn, "INC-NO-EXISTE")
+    page = timeline.case_timeline(conn, "INC-TEST-1")
+    assert page.events == [] and page.next_cursor is None
+
+
+def test_timeline_rejects_invalid_cursor_before_query():
+    with pytest.raises(ValueError, match="id"):
+        timeline.case_timeline(
+            None, "INC-TEST-1", cursor='{"time_utc":"2026-12-08T13:00:00Z","id":0}'
+        )

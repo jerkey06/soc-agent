@@ -58,6 +58,7 @@ class LogMatch(BaseModel):
     source_ref: str
     parser: str
     time_utc: AwareDatetime
+    time_original: str
     tz_source: TzSource
     class_uid: int
     activity_id: int | None
@@ -82,7 +83,7 @@ def query(args: QueryIn, ctx: ToolContext) -> ToolOutput:
     page = ctx.query_logs(args)
     preview = [
         {
-            **match.model_dump(mode="json"),
+            **match.model_dump(mode="json", exclude={"time_original"}),
             "user": match.user[:64] if match.user else None,
             "host": match.host[:64] if match.host else None,
         }
