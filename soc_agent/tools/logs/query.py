@@ -1,0 +1,112 @@
+"""Contrato y presentación de logs.query (H2-04)."""
+
+import json
+from datetime import UTC, datetime
+from typing import Annotated
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    IPvAnyAddress,
+    field_validator,
+    model_validator,
+)
+
+from soc_agent.domain.events import TzSource
+from soc_agent.tools.contract import ToolContext, ToolOutput, ToolSpec
+
+
+class Cursor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    time_utc: AwareDatetime
+    id: Annotated[int, Field(strict=True, ge=1, le=2**63 - 1)]
+
+
+class QueryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user: str | None = Field(default=None, min_length=1, max_length=256)
+    ip: IPvAnyAddress | None = None
+    host: str | None = Field(default=None, min_length=1, max_length=256)
+    start_time: AwareDatetime | None = None
+    end_time: AwareDatetime | None = None
+    limit: int = Field(default=20, strict=True, ge=1, le=100)
+    cursor: Cursor | None = None
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "QueryIn":
+        if (
+            self.start_time is not None
+            and self.end_time is not None
+            and self.start_time >= self.end_time
+        ):
+            raise ValueError("start_time debe ser anterior a end_time")
+        return self
+
+
+class LogMatch(BaseModel):
+    id: int
+    artifact_id: str
+    source_ref: str
+    parser: str
+    time_utc: AwareDatetime
+    tz_source: TzSource
+    class_uid: int
+    activity_id: int | None
+    status_id: int | None
+    user: str | None
+    host: str | None
+    src_ip: IPvAnyAddress | None
+    dst_ip: IPvAnyAddress | None
+
+    @field_validator("time_utc")
+    @classmethod
+    def _to_utc(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+
+class QueryPage(BaseModel):
+    events: list[LogMatch]
+    next_cursor: Cursor | None
+
+
+def query(args: QueryIn, ctx: ToolContext) -> ToolOutput:
+    page = ctx.query_logs(args)
+    preview = [
+        {
+            **match.model_dump(mode="json"),
+            "user": match.user[:64] if match.user else None,
+            "host": match.host[:64] if match.host else None,
+        }
+        for match in page.events[:2]
+    ]
+    # Reserva espacio para el cursor aunque un registro tenga texto con muchos escapes JSON.
+    while preview and len(json.dumps(preview, ensure_ascii=False).encode()) > 3000:
+        preview.pop()
+    return ToolOutput(
+        status="ok" if page.events else "no_results",
+        data=page,
+        summary={
+            "count": len(page.events),
+            "next_cursor": page.next_cursor.model_dump(mode="json") if page.next_cursor else None,
+            "preview": preview,
+        },
+    )
+
+
+SPEC = ToolSpec(
+    name="logs.query",
+    version="1",
+    description=(
+        "Consulta eventos normalizados del caso. Filtros exactos por usuario, host e IP "
+        "de origen o destino. start_time es inclusivo y end_time es exclusivo. "
+        "Usa next_cursor como cursor con los mismos filtros para continuar."
+    ),
+    permission="read",
+    input_model=QueryIn,
+    output_model=QueryPage,
+    timeout_s=10,
+)
