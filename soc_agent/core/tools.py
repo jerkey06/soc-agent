@@ -11,6 +11,7 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime
@@ -21,6 +22,7 @@ from pydantic import ValidationError
 from sqlalchemy.engine import Connection
 
 from soc_agent.core import limits as case_limits
+from soc_agent.core.events import query_events
 from soc_agent.domain.models import ToolStatus
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
@@ -28,6 +30,7 @@ from soc_agent.observability import log_context
 from soc_agent.storage.tables import artifact, evidence, tool_run
 from soc_agent.tools import artifact as artifact_tool
 from soc_agent.tools.contract import Permission, ToolFn, ToolOutput, ToolResult, ToolSpec
+from soc_agent.tools.logs import query as logs_query
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +64,7 @@ def default_registry() -> ToolRegistry:
     """Las herramientas del producto. Cada herramienta nueva se añade aquí."""
     registry = ToolRegistry()
     registry.register(artifact_tool.SPEC, artifact_tool.describe)
+    registry.register(logs_query.SPEC, logs_query.query)
     return registry
 
 
@@ -101,16 +105,28 @@ class _CaseArtifacts:
     """ToolContext: solo los artefactos del caso, por ID. Sin conexión a la base, porque
     la herramienta corre en otro hilo."""
 
-    def __init__(self, case_id: str, by_id: dict[str, str], store: ArtifactStore) -> None:
+    def __init__(
+        self,
+        case_id: str,
+        by_id: dict[str, str],
+        store: ArtifactStore,
+        read_page: Callable[[logs_query.QueryIn], logs_query.QueryPage] | None = None,
+    ) -> None:
         self.case_id = case_id
         self._by_id = by_id
         self._store = store
+        self._read_page = read_page
 
     def open_artifact(self, artifact_id: str) -> BinaryIO:
         sha256 = self._by_id.get(artifact_id)
         if sha256 is None:
             raise LookupError(f"El artefacto {artifact_id} no pertenece al caso {self.case_id}")
         return self._store.open(sha256)
+
+    def query_logs(self, args: logs_query.QueryIn) -> logs_query.QueryPage:
+        if self._read_page is None:
+            raise PermissionError("la herramienta no tiene acceso a consultas de logs")
+        return self._read_page(args)
 
 
 class ToolRunner:
@@ -177,7 +193,14 @@ class ToolRunner:
         )
         with log_context(case_id=case_id, tool_run_id=run_id):
             started = time.monotonic()
-            out = self._execute(spec, fn, args, _CaseArtifacts(case_id, by_id, self.store))
+
+            def read_page(filters: logs_query.QueryIn) -> logs_query.QueryPage:
+                return query_events(conn, case_id, filters, spec.timeout_s)
+
+            ctx = _CaseArtifacts(
+                case_id, by_id, self.store, read_page if fn is logs_query.query else None
+            )
+            out = self._execute(spec, fn, args, ctx)
             log.info(
                 "herramienta terminada",
                 extra={
@@ -243,11 +266,16 @@ class ToolRunner:
             log.warning("%s: %s", spec.name, reason, exc_info=exc, extra={"tool": spec.name})
             return ToolOutput(status=ToolStatus.ERROR, limitations=[reason])
 
-        pool = ThreadPoolExecutor(max_workers=1)
+        pool = None
         try:
-            # copy_context: los logs de la herramienta conservan case_id y tool_run_id.
-            run = contextvars.copy_context().run
-            out = pool.submit(run, fn, args, ctx).result(timeout=spec.timeout_s)
+            if fn is logs_query.query:
+                # La misma transacción ve los eventos recién ingeridos. PostgreSQL limita la consulta.
+                out = fn(args, ctx)
+            else:
+                pool = ThreadPoolExecutor(max_workers=1)
+                # copy_context: los logs de la herramienta conservan case_id y tool_run_id.
+                run = contextvars.copy_context().run
+                out = pool.submit(run, fn, args, ctx).result(timeout=spec.timeout_s)
         except FutureTimeout:
             # shortcut: el hilo no se puede matar y sigue en segundo plano hasta terminar.
             # Las herramientas pesadas (TShark, H4-01) usan un proceso con su propio límite.
@@ -255,7 +283,8 @@ class ToolRunner:
         except Exception as e:  # noqa: BLE001 — cualquier fallo de la herramienta es un resultado, no un crash
             return failed(f"la herramienta falló ({type(e).__name__})", exc=True)
         finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+            if pool is not None:
+                pool.shutdown(wait=False, cancel_futures=True)
 
         if not isinstance(out, ToolOutput):
             return failed("la herramienta devolvió un resultado sin el formato ToolOutput")

@@ -14,6 +14,7 @@ from sqlalchemy.engine import Connection
 from soc_agent.domain.events import Event, event_json
 from soc_agent.evidence import ledger
 from soc_agent.storage.tables import artifact, event
+from soc_agent.tools.logs.query import Cursor, LogMatch, QueryIn, QueryPage
 
 BATCH = 1000
 
@@ -53,3 +54,46 @@ def store_events(conn: Connection, events: Iterable[Event]) -> tuple[int, str]:
     if batch:
         _flush(conn, batch)
     return count, digest.hexdigest()
+
+
+def query_events(conn: Connection, case_id: str, args: QueryIn, timeout_s: int) -> QueryPage:
+    """Lee una página ordenada de eventos dentro de la transacción del caso."""
+    cols = event.c
+    stmt = sa.select(*(cols[name] for name in LogMatch.model_fields)).where(
+        cols.investigation_id == case_id
+    )
+    if args.user is not None:
+        stmt = stmt.where(cols.user == args.user)
+    if args.host is not None:
+        stmt = stmt.where(cols.host == args.host)
+    if args.ip is not None:
+        stmt = stmt.where(sa.or_(cols.src_ip == args.ip, cols.dst_ip == args.ip))
+    if args.start_time is not None:
+        stmt = stmt.where(cols.time_utc >= args.start_time)
+    if args.end_time is not None:
+        stmt = stmt.where(cols.time_utc < args.end_time)
+    if args.cursor is not None:
+        stmt = stmt.where(
+            sa.tuple_(cols.time_utc, cols.id) > (args.cursor.time_utc, args.cursor.id)
+        )
+    stmt = stmt.order_by(cols.time_utc, cols.id).limit(args.limit + 1)
+
+    # El savepoint aísla fallos de consulta y permite restaurar el timeout local.
+    with conn.begin_nested() as scoped:
+        current_ms = conn.execute(
+            sa.text("SELECT setting::integer FROM pg_settings WHERE name = 'statement_timeout'")
+        ).scalar_one()
+        timeout_ms = min(current_ms, timeout_s * 1000) if current_ms else timeout_s * 1000
+        conn.execute(
+            sa.text("SELECT set_config('statement_timeout', :ms, true)"),
+            {"ms": str(timeout_ms)},
+        )
+        rows = conn.execute(stmt).mappings().all()
+        scoped.rollback()
+
+    events = [LogMatch.model_validate(row) for row in rows[: args.limit]]
+    next_cursor = None
+    if len(rows) > args.limit:
+        last = events[-1]
+        next_cursor = Cursor(time_utc=last.time_utc, id=last.id)
+    return QueryPage(events=events, next_cursor=next_cursor)

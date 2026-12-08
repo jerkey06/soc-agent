@@ -67,7 +67,7 @@ def test_compressed_files_are_flagged():
 
 
 def test_default_registry_has_artifact_describe():
-    assert [s.name for s in default_registry().specs()] == ["artifact.describe"]
+    assert default_registry().get("artifact.describe") is not None
 
 
 def test_end_to_end_tool_leaves_verifiable_evidence(conn, tmp_path):

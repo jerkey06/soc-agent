@@ -6,11 +6,14 @@ da acceso de lectura a los artefactos de su caso. Quien la ejecuta es soc_agent.
 """
 
 from collections.abc import Callable
-from typing import Any, BinaryIO, Literal, Protocol
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from soc_agent.domain.models import ToolStatus
+
+if TYPE_CHECKING:
+    from soc_agent.tools.logs.query import QueryIn, QueryPage
 
 Permission = Literal["read", "write", "restricted"]
 
@@ -55,6 +58,10 @@ class ToolContext(Protocol):
 
     def open_artifact(self, artifact_id: str) -> BinaryIO:
         """Abre un artefacto del caso en solo lectura. LookupError si no es del caso."""
+        ...
+
+    def query_logs(self, args: "QueryIn") -> "QueryPage":
+        """Lee una página de eventos del caso si la herramienta tiene esa capacidad."""
         ...
 
 
