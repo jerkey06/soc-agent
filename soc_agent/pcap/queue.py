@@ -14,11 +14,12 @@ from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
 
+from soc_agent.pcap.models import MAX_PACKETS, CaptureAnalysis
+
 MAX_CAPTURE_BYTES = 500_000_000
-MAX_PACKETS = 1_000_000
+MAX_RESULT_BYTES = 1_048_576
 QUEUE_ROOT = Path("/home/soc/pcap")
 _JOB_ID = re.compile(r"[0-9]{20}-[0-9a-f]{32}")
-_RESULT_BYTES = 256
 _CHUNK = 1024 * 1024
 
 
@@ -27,6 +28,7 @@ class CaptureStatus(StrEnum):
     INVALID_CAPTURE = "invalid_capture"
     TOO_LARGE = "too_large"
     PACKET_LIMIT = "packet_limit"
+    OUTPUT_LIMIT = "output_limit"
     TIMEOUT = "timeout"
     FAILED = "failed"
 
@@ -35,6 +37,7 @@ class CaptureStatus(StrEnum):
 class CaptureResult:
     status: CaptureStatus
     packets: int | None = None
+    analysis: CaptureAnalysis | None = None
 
 
 @contextmanager
@@ -86,26 +89,30 @@ class PcapQueue:
         _, path = self._paths(job_id)
         try:
             with open_regular(path) as stream:
-                data = stream.read(_RESULT_BYTES + 1)
+                data = stream.read(MAX_RESULT_BYTES + 1)
         except FileNotFoundError:
             return None
 
         try:
-            if len(data) > _RESULT_BYTES:
+            if len(data) > MAX_RESULT_BYTES:
                 raise ValueError
             value = json.loads(data.decode("utf-8"))
-            if not isinstance(value, dict) or value.keys() != {"status", "packets"}:
+            if not isinstance(value, dict) or not {"status", "packets"} <= value.keys():
+                raise ValueError
+            if value.keys() - {"status", "packets", "analysis"}:
                 raise ValueError
             status = CaptureStatus(value["status"])
             packets = value["packets"]
+            analysis = value.get("analysis")
             if status == CaptureStatus.OK:
                 if type(packets) is not int or not 0 <= packets <= MAX_PACKETS:
                     raise ValueError
-            elif packets is not None:
+            elif packets is not None or analysis is not None:
                 raise ValueError
-        except ValueError:
+            details = CaptureAnalysis.model_validate(analysis) if analysis is not None else None
+        except (ValueError, TypeError, RecursionError):
             raise ValueError("Resultado de la cola de capturas inválido") from None
-        return CaptureResult(status, packets)
+        return CaptureResult(status, packets, details)
 
     def remove_completed(self, job_id: str) -> None:
         """Libera la copia de trabajo tras consumir el resultado."""

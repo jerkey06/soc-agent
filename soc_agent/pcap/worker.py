@@ -1,4 +1,4 @@
-"""Ejecutor de TShark sin red para leer capturas completas y contar sus paquetes."""
+"""Ejecutor de TShark sin red para extraer campos acotados por trama."""
 
 import json
 import os
@@ -7,13 +7,15 @@ import subprocess
 import tempfile
 import time
 from contextlib import suppress
-from dataclasses import asdict
 from pathlib import Path
+from threading import Event, Timer
 from typing import BinaryIO
 
+from soc_agent.pcap.fields import TSHARK_FIELDS, FieldCollector
 from soc_agent.pcap.queue import (
     MAX_CAPTURE_BYTES,
     MAX_PACKETS,
+    MAX_RESULT_BYTES,
     CaptureResult,
     CaptureStatus,
     PcapQueue,
@@ -29,6 +31,7 @@ _MAGIC = {
     b"\xa1\xb2\x3c\x4d",
     b"\x0a\x0d\x0d\x0a",
 }
+_ROW_BYTES = 512 * 1024
 _COMMAND = (
     "tshark",
     "-n",
@@ -37,46 +40,78 @@ _COMMAND = (
     "-c",
     str(MAX_PACKETS + 1),
     "-T",
-    "fields",
-    "-e",
-    "frame.number",
+    "ek",
+    *(arg for field in TSHARK_FIELDS for arg in ("-e", field)),
 )
 
 
-def _tshark(source: BinaryIO) -> CaptureResult:
-    # El stdout temporal vive en el tmpfs acotado del contenedor.
-    with (
-        tempfile.TemporaryFile() as output,
-        subprocess.Popen(
-            _COMMAND,
-            stdin=source,
-            stdout=output,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        ) as process,
-    ):
-        try:
-            code = process.wait(timeout=TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            if os.name == "posix":
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-            return CaptureResult(CaptureStatus.TIMEOUT)
+def _read_packets(stdout: BinaryIO) -> CaptureResult:
+    fields = FieldCollector()
+    count = 0
+    while index := stdout.readline(_ROW_BYTES + 1):
+        if len(index) > _ROW_BYTES:
+            return CaptureResult(CaptureStatus.OUTPUT_LIMIT)
+        if not index.startswith(b'{"index":'):
+            raise ValueError("Registro de TShark inesperado")
+        row = stdout.readline(_ROW_BYTES + 1)
+        if len(row) > _ROW_BYTES:
+            return CaptureResult(CaptureStatus.OUTPUT_LIMIT)
+        count += 1
+        if count > MAX_PACKETS:
+            return CaptureResult(CaptureStatus.PACKET_LIMIT)
+        packet = json.loads(row)
+        layers = packet.get("layers") if isinstance(packet, dict) else None
+        if not isinstance(layers, dict) or layers.get("frame_number") != [str(count)]:
+            raise ValueError("Número de trama inesperado")
+        fields.add(layers, count)
+    return CaptureResult(CaptureStatus.OK, count, fields.finish())
 
-        if code != 0:
-            status = CaptureStatus.INVALID_CAPTURE if code > 0 else CaptureStatus.FAILED
-            return CaptureResult(status)
-        output.seek(0)
-        count = 0
-        while line := output.readline(16):
-            if line != f"{count + 1}\n".encode():
-                return CaptureResult(CaptureStatus.FAILED)
-            count += 1
-            if count > MAX_PACKETS:
-                return CaptureResult(CaptureStatus.PACKET_LIMIT)
-        return CaptureResult(CaptureStatus.OK, count)
+
+def _stop(process: subprocess.Popen) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == "posix":
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+    else:
+        process.kill()
+
+
+def _tshark(source: BinaryIO) -> CaptureResult:
+    with subprocess.Popen(
+        _COMMAND,
+        stdin=source,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    ) as process:
+        expired = Event()
+
+        def timeout() -> None:
+            expired.set()
+            _stop(process)
+
+        # Vence aunque el proceso deje de escribir o la lectura de una línea se bloquee.
+        timer = Timer(TIMEOUT_SECONDS, timeout)
+        timer.start()
+        try:
+            try:
+                result = _read_packets(process.stdout)
+            except (TypeError, ValueError, RecursionError):
+                result = CaptureResult(CaptureStatus.FAILED)
+            if result.status != CaptureStatus.OK:
+                _stop(process)
+            code = process.wait()
+        finally:
+            timer.cancel()
+
+        if expired.is_set():
+            return CaptureResult(CaptureStatus.TIMEOUT)
+        if code > 0:
+            return CaptureResult(CaptureStatus.INVALID_CAPTURE)
+        if code < 0 and result.status == CaptureStatus.OK:
+            return CaptureResult(CaptureStatus.FAILED)
+        return result
 
 
 def inspect_capture(path: Path) -> CaptureResult:
@@ -95,7 +130,13 @@ def inspect_capture(path: Path) -> CaptureResult:
 def _publish(path: Path, result: CaptureResult) -> None:
     with tempfile.TemporaryDirectory(dir=path.parent) as stage:
         staged = Path(stage) / "data"
-        staged.write_text(json.dumps(asdict(result)), encoding="utf-8")
+        payload = {"status": result.status, "packets": result.packets}
+        if result.analysis is not None:
+            payload["analysis"] = result.analysis.model_dump(mode="json")
+        data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(data) > MAX_RESULT_BYTES:
+            data = b'{"status":"output_limit","packets":null}'
+        staged.write_bytes(data)
         staged.replace(path)
 
 
