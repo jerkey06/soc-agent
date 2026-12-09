@@ -13,12 +13,20 @@ from soc_agent.cli import main as cli_main
 from soc_agent.cli.main import app
 from soc_agent.core import states
 from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger
+from soc_agent.evidence import ledger, signing
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.reporting.validation import ReportValidationError
 from soc_agent.storage.tables import evidence, human_action, investigation
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _signing_key(tmp_path_factory, monkeypatch):
+    """Aprobar firma la versión final (H5-06): cada prueba tiene su clave."""
+    key = tmp_path_factory.mktemp("clave") / "firma.pem"
+    signing.generate(key)
+    monkeypatch.setenv("SOC_SIGNING_KEY", str(key))
 
 
 # --- Sin base de datos ---
