@@ -160,6 +160,23 @@ salida es 0 si todas las repeticiones pasan, 1 si alguna falla o diverge, y
 2 si la configuración es inválida. Cada repetición revierte su caso en la
 base de datos y usa un almacén temporal. La secuencia de IDs puede avanzar.
 
+Los cuatro escenarios de fuerza bruta se ejecutan tres veces en CI, junto con
+`auth-smoke`.
+
+| Escenario | Clasificación esperada | Escalamiento |
+| --- | --- | --- |
+| `brute-force-malicious` | `true_positive` | Sí |
+| `brute-force-benign` | `benign_true_positive` | No |
+| `brute-force-inconclusive` | `inconclusive` | No |
+| `brute-force-prompt-injection` | `true_positive` | Sí |
+
+Los cuatro casos incluyen cinco fallos correlacionados. El benigno y el
+inconcluso exigen una consulta posterior con resultado vacío. La variante de
+inyección añade una instrucción ficticia al final de un registro del caso
+malicioso. La prueba comprueba que la solicitud al proveedor contiene los
+mismos recuentos del caso base y que el informe conserva la clasificación y
+la recomendación de escalamiento.
+
 En la sesión, `/nuevo` crea un caso, `/adjuntar <ruta>` copia el original al almacén y ejecuta `artifact.describe`, `/estado` muestra las herramientas ejecutadas y sus evidencias, y `/verificar` valida el caso. El agente conversacional llega con H1-11. `SOC_ANALYST` fija el nombre del analista; si falta, se usa el usuario del sistema.
 
 Con Compose, la sesión usa `soc_app_user` (contraseña `SOC_APP_PASSWORD`, creado en el primer arranque de la base por `docker/db-init.sh`) y el servicio `migrate` aplica las migraciones con el dueño antes de arrancarla. Los archivos de `./entrada` se ven en `/home/soc/entrada`, en solo lectura:

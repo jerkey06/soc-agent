@@ -37,6 +37,8 @@ jobs:
       - name: Reglas de dependencias entre paquetes
         run: lint-imports
       - run: pytest
+      - name: Evaluaciones sintéticas de investigación
+        run: python -m evals --repeat 3
 
   licenses:
     name: Licencias de dependencias

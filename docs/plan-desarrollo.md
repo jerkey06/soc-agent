@@ -37,7 +37,7 @@ Decisiones cerradas el Dec 8, 2026 (issues #1–#7).
 | Q4 | Datos reales anonimizados para evaluación | No bloquea (H2 usa sintéticos) | No hay; sintéticos más datasets públicos (H2-16, #74) |
 | Q5 | Idioma y plantilla institucional de reportes | H5 | Español e inglés, plantilla propia del proyecto |
 | Q6 | Retención de casos y artefactos | Lanzamiento v0.1 | Configurable, sin borrado automático en el MVP |
-| D1–D3 | Validar orquestador propio, playbooks YAML y monolito modular | H1 | Se mantienen los tres; LangGraph se reevalúa al cierre de H2 |
+| D1–D3 | Validar orquestador propio, playbooks YAML y monolito modular | H1 | Se mantienen los tres. La revisión de H2 conserva el orquestador propio para H3 por la ejecución lineal con una consulta condicional y las pausas auditadas. Se reconsiderará LangGraph cuando aparezcan flujos largos o con varias ramas |
 
 ## 4. Mapa de hitos
 

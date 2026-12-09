@@ -1,0 +1,8 @@
+synthetic: true
+classification: benign_true_positive
+required_evidence:
+  auth_coverage: 1
+  failures: 5
+  success_after: 0
+allowed_techniques: []
+escalation: false
