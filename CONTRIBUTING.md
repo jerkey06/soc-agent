@@ -84,6 +84,11 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
   - Solo se consultan valores; nunca se envía un archivo.
 - Lo consultado sale a un servicio externo: solo IOC sintéticos o públicos en desarrollo.
 
+**Reglas Sigma:** `sigma.evaluate` evalúa el conjunto curado de `soc_agent/tools/sigma/rules/` sobre los eventos de Sysmon 1 (`process_creation`) y de PowerShell 4104 (`ps_script`).
+- Son copias sin cambios de SigmaHQ bajo la DRL 1.1: cada coincidencia, también en el resumen que ve el modelo, lleva el autor, el enlace a la regla y la licencia. No quites esos campos.
+- El evaluador soporta un subconjunto de Sigma. Una regla con un modificador, un campo o una condición que no soporta no se carga, y `tests/test_sigma.py` falla.
+- Para añadir una regla, sigue `soc_agent/tools/sigma/rules/README.md`.
+
 **MITRE ATT&CK:** el bundle STIX oficial no se incluye en el repositorio. Descárgalo de [attack-stix-data](https://github.com/mitre-attack/attack-stix-data) y cárgalo con `soc attack load enterprise-attack-20.1.json`; `soc attack list` muestra las versiones cargadas. Su uso está sujeto a los [términos de MITRE](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
 - Un catálogo cargado no se reemplaza: la misma versión desde otro archivo se rechaza.
 - El caso fija la versión más reciente al primer mapeo y no la cambia después; queda en el ledger con el sha256 del archivo.
