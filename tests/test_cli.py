@@ -75,6 +75,7 @@ def test_session_commands_without_case(monkeypatch, tmp_path):
     res = _session(["hola", "/ayuda", "/inventado", "/adjuntar x.pcap", "/estado", "/salir"])
     assert res.exit_code == 0
     assert "VIGIL — sesión interactiva" in res.output
+    assert "vigil> " in res.output
     assert "Every alert has a story. VIGIL finds it." in res.output
     assert "llega con H1-11" in res.output
     assert "/adjuntar <ruta>" in res.output
@@ -109,7 +110,7 @@ def test_cases_json(monkeypatch, tmp_path):
 
 
 def test_exit_criterion_session_creates_case_and_verifies(conn, monkeypatch, tmp_path):
-    """Criterio de salida de H1: soc crea un caso, ejecuta artifact.describe sobre un
+    """Criterio de salida de H1: vigil crea un caso, ejecuta artifact.describe sobre un
     archivo, la evidencia queda en el ledger y verify la valida; alterar el archivo o una
     fila del ledger hace fallar verify."""
     store = ArtifactStore(tmp_path / "store")

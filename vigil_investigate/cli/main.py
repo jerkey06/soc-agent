@@ -1,4 +1,4 @@
-"""Punto de entrada de `soc` y sus comandos para el analista.
+"""Punto de entrada de `vigil` y sus comandos para el analista.
 
 Todo texto que viene de archivos o herramientas se imprime con markup=False: un nombre de
 archivo como "[red]…" no debe cambiar la salida.
@@ -263,7 +263,7 @@ def session() -> None:
     try:
         while True:
             try:
-                line = console.input("[bold]soc>[/bold] ")
+                line = console.input("[bold]vigil>[/bold] ")
             except (EOFError, KeyboardInterrupt):
                 console.print()
                 break
