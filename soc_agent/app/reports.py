@@ -18,6 +18,7 @@ from soc_agent.domain.models import InvestigationState as State
 from soc_agent.evidence import ledger
 from soc_agent.reporting.docx import render_docx
 from soc_agent.reporting.models import (
+    AffectedAsset,
     AttackMapping,
     Conclusion,
     Confidentiality,
@@ -216,7 +217,19 @@ def build_incident_report(
         limitations.append(summary)
     if first_alert is None:
         limitations.append(messages["no_alert"])
-    limitations.append(messages["no_assets"])
+    context = _last(entries, "asset_context")
+    affected = (
+        [
+            AffectedAsset(
+                identifier=context.content["asset"]["hostname"],
+                criticality=context.content["asset"]["criticality"],
+            )
+        ]
+        if context
+        else []
+    )
+    if not affected:
+        limitations.append(messages["no_assets"])
     if timeline.next_cursor is not None:
         limitations.append(messages["truncated"])
     if any(item.tz_source == "assumed" for item in timeline.events):
@@ -246,7 +259,7 @@ def build_incident_report(
         executive_summary=ExecutiveSummary(
             what_happened=next((f.claim for f in findings if f.kind == "observed"), None),
             what_was_detected=first_alert.rule if first_alert else None,
-            affected_assets=[],
+            affected_assets=[a.identifier for a in affected],
             potential_impact=None,
             investigation_status=case.state,
         ),
@@ -268,7 +281,7 @@ def build_incident_report(
             system=_text(payload, "target_host"),
             affected_user=_text(payload, "target_account"),
         ),
-        affected_assets=[],
+        affected_assets=affected,
         indicators_of_compromise=[],
         mitre_attack_mapping=[
             AttackMapping(

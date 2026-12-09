@@ -20,7 +20,7 @@ from pydantic import (
 )
 from sqlalchemy.engine import Connection
 
-from soc_agent.app import cases
+from soc_agent.app import assets, cases
 from soc_agent.core.ingest import ingest
 from soc_agent.core.playbook_runner import TelemetryGap
 from soc_agent.domain.assessment import AssessmentFacts
@@ -321,6 +321,12 @@ def investigate_alert(
             seen.add((log.id, parser))
 
     facts = payload | inputs.model_dump(mode="json")
+    # Como la reputación, la criticidad la da el inventario: la alerta no puede traer la suya.
+    facts.pop("asset", None)
+    found = assets.find(conn, inputs.target_host) if inputs.target_host else None
+    if found is not None:
+        facts["asset"] = found.model_dump(mode="json")
+        ledger.append(conn, case.id, "asset_context", {"asset": facts["asset"]})
     if playbook in _ARTIFACT_PLAYBOOKS:
         attached = (
             cases.add_artifact(conn, store, case.id, artifact_path)
@@ -336,7 +342,14 @@ def investigate_alert(
     result = cases.execute_playbook(conn, store, case.id, builtin_definition(playbook), facts)
     observed = _record_observations(conn, case.id, playbook)
     if assess and result.state == State.RECOLECTANDO:
-        cases.assess_case(conn, case.id, AssessmentFacts(activity_observed=observed))
+        cases.assess_case(
+            conn,
+            case.id,
+            AssessmentFacts(
+                activity_observed=observed,
+                asset_criticality=found.criticality if found else None,
+            ),
+        )
     return InvestigationRun(
         **cases.case_status(conn, case.id).model_dump(),
         missing_data=result.missing_data,

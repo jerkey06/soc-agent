@@ -223,9 +223,9 @@ def test_playbooks_list_does_not_require_database(monkeypatch):
     result = runner.invoke(app, ["playbooks", "list", "--json"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout) == [
-        {"id": "brute-force", "version": 1},
-        {"id": "suspicious-powershell", "version": 1},
-        {"id": "malware-hash", "version": 1},
+        {"id": "brute-force", "version": 2},
+        {"id": "suspicious-powershell", "version": 2},
+        {"id": "malware-hash", "version": 2},
         {"id": "suspicious-network-connection", "version": 1},
         {"id": "phishing", "version": 1},
     ]

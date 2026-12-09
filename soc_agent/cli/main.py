@@ -17,6 +17,7 @@ from rich.table import Table
 from rich.text import Text
 
 from soc_agent import observability
+from soc_agent.app import assets as assets_uc
 from soc_agent.app import attack as attack_app_uc
 from soc_agent.app import captures, cases, emails, investigations, models, reports, workspace
 from soc_agent.app import corrections as corrections_app
@@ -31,6 +32,8 @@ playbooks_app = typer.Typer(help="Procedimientos de investigación disponibles."
 app.add_typer(playbooks_app, name="playbooks")
 attack_app = typer.Typer(help="Catálogo MITRE ATT&CK versionado.")
 app.add_typer(attack_app, name="attack")
+assets_app = typer.Typer(help="Inventario de activos: criticidad para la severidad (CSV o YAML).")
+app.add_typer(assets_app, name="assets")
 console = Console()
 
 ERRORS = (LookupError, RuntimeError, ValueError, OSError)
@@ -615,6 +618,58 @@ def attack_list() -> None:
         _fail(e)
         raise typer.Exit(2) from None
     console.print(", ".join(loaded) if loaded else "No hay catálogos cargados: usa soc attack load")
+
+
+@assets_app.command("import")
+def assets_import(
+    path: Annotated[Path, typer.Argument(help="Inventario .csv, .yaml o .yml", dir_okay=False)],
+) -> None:
+    """Importa o actualiza activos por nombre de equipo. Los casos anteriores no cambian."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                new, updated = assets_uc.import_inventory(conn, path)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(f"Inventario importado: {new} activos nuevos, {updated} actualizados.")
+
+
+@assets_app.command("list")
+def assets_list(
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Lista el inventario de activos."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                items = assets_uc.list_assets(conn)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        typer.echo("[" + ",".join(a.model_dump_json() for a in items) + "]")
+        return
+    if not items:
+        console.print("No hay activos: usa soc assets import <archivo>")
+        return
+    table = Table("Equipo", "Criticidad", "IP", "Función", "Propietario", "Expuesto")
+    for a in items:
+        table.add_row(
+            Text(a.hostname),  # viene de un archivo: sin markup
+            a.criticality.value,
+            str(a.ip or "—"),
+            Text(a.function or "—"),
+            Text(a.owner or "—"),
+            "sí" if a.internet_exposed else "no",
+        )
+    console.print(table)
 
 
 @attack_app.command("telemetry")

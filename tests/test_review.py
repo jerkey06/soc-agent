@@ -67,7 +67,7 @@ class _Workspace:
         pass
 
 
-def _analyzed(conn, tmp_path) -> str:
+def _analyzed(conn, tmp_path, **extra) -> str:
     tmp_path.mkdir(parents=True, exist_ok=True)
     alert = tmp_path / "alert.json"
     alert.write_text(json.dumps({
@@ -75,7 +75,7 @@ def _analyzed(conn, tmp_path) -> str:
         "rule": "SSH authentication", "source_ip": "203.0.113.7", "target_host": "srv",
         "target_account": "ana",
         "window": {"start": "2026-12-08T12:00:00Z", "end": "2026-12-08T12:01:00Z"},
-    }), "utf-8")  # fmt: skip
+    } | extra), "utf-8")  # fmt: skip
     log = tmp_path / "auth.log"
     log.write_text(
         "".join(
