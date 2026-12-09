@@ -241,9 +241,27 @@ por cada regla que agrega tráfico. Si el seguimiento se recorta, el campo
 limited incluye heuristics. Los indicios sirven para orientar una revisión y
 se han verificado con capturas sintéticas.
 
-El comando `soc analyze` corresponde a H4-04. La imagen separada instala
-TShark desde Debian. La revisión de distribución de la imagen y sus avisos
-corresponde a H5-12. [Manual de TShark](https://www.wireshark.org/docs/man-pages/tshark.html)
+### Analizar una captura desde la CLI
+
+Coloca el archivo en el directorio de entrada y arranca el ejecutor:
+
+```bash
+docker compose --profile pcap up -d --build tshark
+docker compose --profile pcap run --rm --build --no-deps -T app soc analyze entrada/capture.pcap
+docker compose --profile pcap run --rm --no-deps -T app soc analyze entrada/capture.pcapng --json
+```
+
+`soc analyze` funciona fuera de un caso y usa la cola compartida, sin
+requerir PostgreSQL. Muestra un resumen y los indicios con sus números de trama.
+`--json` entrega el estado, el conteo y, en caso de éxito, los campos extraídos.
+Devuelve 0 si termina, 1 si el ejecutor rechaza la captura o falla al analizarla,
+y 2 si falla el acceso a la cola, vence la espera de 330 segundos o hay otro
+error de ejecución de la CLI. El original permanece en su ubicación. Al
+terminar o cancelar, la CLI retira la copia de trabajo de la cola.
+
+La imagen separada instala TShark desde Debian. La revisión de distribución de
+la imagen y sus avisos corresponde a H5-12.
+[Manual de TShark](https://www.wireshark.org/docs/man-pages/tshark.html)
 
 ### Evaluaciones de investigación
 

@@ -39,6 +39,12 @@ class CaptureResult:
     packets: int | None = None
     analysis: CaptureAnalysis | None = None
 
+    def document(self) -> dict:
+        payload = {"status": self.status, "packets": self.packets}
+        if self.analysis is not None:
+            payload["analysis"] = self.analysis.model_dump(mode="json")
+        return payload
+
 
 @contextmanager
 def open_regular(path: Path) -> Iterator[BinaryIO]:
@@ -116,11 +122,16 @@ class PcapQueue:
 
     def remove_completed(self, job_id: str) -> None:
         """Libera la copia de trabajo tras consumir el resultado."""
-        capture, output = self._paths(job_id)
+        capture, _ = self._paths(job_id)
         if self.result(job_id) is None:
             if capture.exists():
                 raise ValueError("Solo se puede retirar un trabajo terminado")
             return
+        self.discard(job_id)
+
+    def discard(self, job_id: str) -> None:
+        """Retira la copia de trabajo aunque el cliente deje de esperar."""
+        capture, output = self._paths(job_id)
         capture.unlink(missing_ok=True)
-        (self.outbox / f"{job_id}.started").unlink(missing_ok=True)
         output.unlink(missing_ok=True)
+        (self.outbox / f"{job_id}.started").unlink(missing_ok=True)
