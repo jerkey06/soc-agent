@@ -1,6 +1,6 @@
-# Plan de Desarrollo — SOC Agent
+# Plan de Desarrollo — VIGIL
 
-Dec 8, 2026 · Basado en *PRD — SOC Agent v1.0* y *Diseño Técnico — SOC Agent*
+Dec 8, 2026 · Basado en *PRD — VIGIL v1.0* y *Diseño Técnico — VIGIL*
 
 ## 1. Propósito
 

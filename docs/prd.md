@@ -1,4 +1,4 @@
-# PRD — SOC Agent
+# PRD — VIGIL
 
 ## AI-Powered Security Operations Center Analyst
 
@@ -11,11 +11,11 @@
 
 # 1\. Resumen ejecutivo
 
-SOC Agent es un agente inteligente especializado en operaciones de ciberseguridad, diseñado para asistir a analistas SOC de nivel 1 en la detección, investigación, clasificación y documentación de incidentes de seguridad.
+VIGIL es un agente de investigación para equipos de seguridad. Correlaciona señales y evidencias para investigar, clasificar y documentar incidentes. El MVP toma como punto de partida el trabajo de analistas SOC de nivel 1.
 
 El proyecto toma como referencia la filosofía de interacción y ejecución de herramientas de Claude Code, adaptándola al contexto de un Security Operations Center.
 
-En lugar de limitarse a responder preguntas mediante un modelo de lenguaje, SOC Agent funcionará como un entorno de trabajo para analistas de seguridad, capaz de planificar investigaciones, ejecutar herramientas especializadas, consultar fuentes de inteligencia de amenazas, correlacionar eventos y generar informes técnicos.
+En lugar de limitarse a responder preguntas mediante un modelo de lenguaje, VIGIL funcionará como un entorno de trabajo para analistas de seguridad, capaz de planificar investigaciones, ejecutar herramientas especializadas, consultar fuentes de inteligencia de amenazas, correlacionar eventos y generar informes técnicos.
 
 El agente utilizará un enfoque basado en evidencias verificables. Cada conclusión deberá estar respaldada por resultados de herramientas, registros o fuentes identificables.
 
@@ -27,7 +27,7 @@ Construir un asistente de investigación de seguridad que funcione como un anali
 
 ## 1.2 Propuesta de valor
 
-SOC Agent busca proporcionar:
+VIGIL busca proporcionar:
 
 - Investigación automatizada y guiada de alertas.
 - Análisis de logs y tráfico de red.
@@ -57,7 +57,7 @@ Los analistas SOC L1 suelen invertir una cantidad considerable de tiempo en acti
 
 Estas actividades suelen implicar múltiples herramientas, consultas manuales y documentación repetitiva.
 
-SOC Agent busca centralizar y asistir estas actividades mediante un agente capaz de utilizar herramientas especializadas y mantener el contexto de cada investigación.
+VIGIL busca centralizar y asistir estas actividades mediante un agente capaz de utilizar herramientas especializadas y mantener el contexto de cada investigación.
 
 ---
 
@@ -117,7 +117,7 @@ Responsabilidades:
 
 # 4\. Alcance del producto
 
-SOC Agent se desarrollará progresivamente.
+VIGIL se desarrollará progresivamente.
 
 ## 4.1 Alcance del MVP
 
@@ -155,7 +155,7 @@ Estas capacidades podrán evaluarse en versiones futuras.
 
 # 5\. Funcionalidades principales
 
-## 5.1 SOC Agent Core
+## 5.1 VIGIL Core
 
 Es el núcleo del producto.
 
@@ -724,7 +724,7 @@ La CLI tendrá prioridad durante el MVP.
 
 ## 8.2 Arquitectura lógica
 
-### SOC Agent Core
+### VIGIL Core
 
 Orquestador central responsable de:
 
@@ -853,7 +853,7 @@ Se deberán aplicar:
 
 # 10\. Evaluación y calidad
 
-SOC Agent deberá incorporar un sistema de evaluación.
+VIGIL deberá incorporar un sistema de evaluación.
 
 No será suficiente demostrar que el agente puede conversar o ejecutar herramientas.
 
@@ -991,7 +991,7 @@ Entregables:
 
 # 12\. Integración con GTIP
 
-SOC Agent podrá integrarse con GTIP, una plataforma de inteligencia de amenazas desarrollada de manera independiente.
+VIGIL podrá integrarse con GTIP, una plataforma de inteligencia de amenazas desarrollada de manera independiente.
 
 ## Responsabilidades de GTIP
 
@@ -1001,7 +1001,7 @@ SOC Agent podrá integrarse con GTIP, una plataforma de inteligencia de amenazas
 - Consulta de fuentes.
 - Distribución de inteligencia.
 
-## Responsabilidades de SOC Agent
+## Responsabilidades de VIGIL
 
 - Recepción de alertas.
 - Investigación.
@@ -1012,7 +1012,7 @@ SOC Agent podrá integrarse con GTIP, una plataforma de inteligencia de amenazas
 
 ## Flujo de integración
 
-1. SOC Agent recibe una alerta.
+1. VIGIL recibe una alerta.
 2. Extrae los IOC.
 3. Consulta GTIP mediante API.
 4. Recibe información normalizada.
@@ -1094,7 +1094,7 @@ Las siguientes fuentes servirán como referencia para el diseño y desarrollo:
 
 # 16\. Definición final del producto
 
-SOC Agent será una herramienta de asistencia inteligente para operaciones SOC L1.
+VIGIL ayuda a los equipos de seguridad a investigar alertas. El MVP se centra en los flujos de trabajo de analistas SOC de nivel 1.
 
 Su principal diferenciador no será la capacidad de responder preguntas sobre ciberseguridad, sino la capacidad de realizar investigaciones estructuradas utilizando herramientas reales, generar evidencias verificables y documentar resultados mediante reportes profesionales.
 

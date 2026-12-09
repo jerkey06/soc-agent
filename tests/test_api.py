@@ -42,6 +42,13 @@ def _investigate(client):
     return response.json()["case"]["id"]
 
 
+def test_openapi_describes_vigil():
+    info = server.create_app(None, TOKEN).openapi()["info"]
+    assert info["title"] == "VIGIL"
+    assert "AUTONOMOUS SECURITY INVESTIGATION AGENT" in info["description"]
+    assert "Every alert has a story. VIGIL finds it." in info["description"]
+
+
 def test_token_is_required_and_checked(client):
     assert client.get("/api/v1/playbooks").status_code == 401
     bad = {"Authorization": "Bearer " + "x" * 40}

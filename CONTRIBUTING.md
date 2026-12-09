@@ -136,7 +136,7 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
   - Cuota: la de la API pública (4 peticiones por minuto y 500 al día), que `lookup` respeta. Con una cuenta premium, `VIRUSTOTAL_PER_MINUTE` y `VIRUSTOTAL_PER_DAY` la cambian.
   - Veredicto según `last_analysis_stats`: 3 o más motores `malicious` → `malicious`; algún `malicious` o `suspicious` → `suspicious`; analizado sin detecciones → `clean`; sin análisis o 404 → `unknown`.
   - Solo se consultan IOC: nunca se suben archivos ni URL para analizar.
-  - **Términos de uso:** la [API pública](https://docs.virustotal.com/reference/public-vs-premium-api) prohíbe el uso en productos comerciales y en flujos de negocio que no aporten archivos nuevos. Que SOC Agent sea de código abierto no te exime: si lo usas en un SOC corporativo, necesitas una licencia de VirusTotal que lo permita. La responsabilidad es de quien pone la clave.
+  - **Términos de uso:** la [API pública](https://docs.virustotal.com/reference/public-vs-premium-api) prohíbe el uso en productos comerciales y en flujos de negocio que no aporten archivos nuevos. Que VIGIL sea de código abierto no te exime: si lo usas en un SOC corporativo, necesitas una licencia de VirusTotal que lo permita. La responsabilidad es de quien pone la clave.
 - **`intel.lookup`** recibe solo IDs `IOC-…` que `ioc.extract` dejó como evidencia del caso, nunca texto libre. Antes de consultar aplica las salvaguardas de `tools/intel/guards.py`:
   - Las IP no públicas (privadas, reservadas, de documentación) nunca salen.
   - Los dominios internos nunca salen: los sufijos de red local (`local`, `internal`, `lan`, `corp`, `home.arpa`…) y los de `SOC_INTERNAL_DOMAINS`.
@@ -203,14 +203,14 @@ Para guardar el mismo borrador validado como PDF, elige el idioma y la ruta:
 soc report INC-00142 --format pdf --language es --output incidente.pdf
 ```
 
-El PDF usa la plantilla de SOC Agent, con las quince secciones, números de
+El PDF usa la plantilla de VIGIL, con las quince secciones, números de
 página e índice de evidencias. El índice conserva los identificadores,
 referencias y hashes. El JSON conserva el contenido estructurado completo.
 Los textos de los originales y los hallazgos conservan su idioma. Los
 caracteres que la fuente no admite se muestran como `[U+XXXX]`.
 [Documentación de ReportLab](https://docs.reportlab.com/reportlab/userguide/ch5_platypus/)
 
-Para exportar a Word puedes usar la plantilla bilingüe de SOC Agent o proporcionar
+Para exportar a Word puedes usar la plantilla bilingüe de VIGIL o proporcionar
 una plantilla institucional. La plantilla integrada incluye las quince secciones
 y el índice de evidencias.
 
@@ -220,8 +220,10 @@ soc report INC-00142 --format docx --language en --template institucional.docx -
 ```
 
 Escribe los marcadores como texto en Word. `{{ titles.executive_summary }}`
-inserta el título en el idioma solicitado y
-`{{ report.document_information.incident_id }}` inserta el ID del caso.
+inserta el título en el idioma solicitado. La plantilla puede mostrar la
+identidad de VIGIL con `{{ product.name }}`, `{{ product.descriptor }}` o
+`{{ product.tagline }}`.
+Usa `{{ report.document_information.incident_id }}` para insertar el ID del caso.
 `labels` contiene los rótulos de campos y `report` expone la estructura
 del JSON del informe. El índice de evidencias de Word conserva IDs, hashes
 y referencias. El JSON completo incluye además los argumentos de consultas,

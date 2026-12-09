@@ -1,6 +1,6 @@
-# Plan de Experiencia de Uso — SOC Agent (H6)
+# Plan de Experiencia de Uso — VIGIL (H6)
 
-Dec 9, 2026 · Continúa el *Plan de Desarrollo* (H0–H5) · Basado en *PRD — SOC Agent v1.0* §7.2
+Dec 9, 2026 · Continúa el *Plan de Desarrollo* (H0–H5) · Basado en *PRD — VIGIL v1.0* §7.2
 
 ## 1. Propósito
 

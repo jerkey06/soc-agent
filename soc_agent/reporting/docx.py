@@ -10,6 +10,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
+from soc_agent.branding import DESCRIPTOR, NAME, TAGLINE
 from soc_agent.reporting.defang import defang
 from soc_agent.reporting.docx_template import render_template, xml_text
 from soc_agent.reporting.models import IncidentReport
@@ -34,7 +35,7 @@ class _ReportDocument:
         self.lang = int(report.language == "en")
         self.document = Document()
         document = self.document
-        document.core_properties.author = "SOC Agent"
+        document.core_properties.author = NAME
         document.core_properties.title = TITLES["title"][self.lang]
         document.core_properties.language = report.language
 
@@ -67,7 +68,7 @@ class _ReportDocument:
         section.top_margin = Inches(0.84)
         section.bottom_margin = Inches(0.78)
         section.left_margin = section.right_margin = Inches(0.9)
-        section.header.paragraphs[0].text = "SOC Agent"
+        section.header.paragraphs[0].text = NAME
         footer = section.footer.paragraphs[0]
         footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         footer.add_run(f"{self._label('page')} ")
@@ -179,6 +180,7 @@ def render_docx(report: IncidentReport, template: Path | None = None) -> bytes:
             template,
             {
                 "report": report.model_dump(mode="json", exclude={"evidence": _EVIDENCE_FIELDS}),
+                "product": {"name": NAME, "descriptor": DESCRIPTOR, "tagline": TAGLINE},
                 "titles": {key: value[lang] for key, value in TITLES.items()},
                 "labels": {key: value[lang] for key, value in LABELS.items()},
             },

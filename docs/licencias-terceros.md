@@ -1,6 +1,6 @@
 # Revisión de licencias de terceros
 
-Revisión del H5-12, hecha el 9 de diciembre de 2026 sobre `main`. SOC Agent se publica con
+Revisión del H5-12, hecha el 9 de diciembre de 2026 sobre `main`. VIGIL se publica con
 licencia Apache-2.0, y su [NOTICE](../NOTICE) reúne los avisos que exige el código de terceros.
 
 > Esta revisión no es asesoría legal. Debe repetirse antes de cada lanzamiento y cada vez que
@@ -47,7 +47,7 @@ dependencia sin modificar, importada dinámicamente desde su paquete. Las depend
 
 - **Cómo entra:** [`docker/tshark.Dockerfile`](../docker/tshark.Dockerfile) instala `tshark` desde
   los paquetes de Debian.
-- **Por qué no contamina el código:** SOC Agent nunca enlaza ni importa Wireshark.
+- **Por qué no contamina el código:** VIGIL nunca enlaza ni importa Wireshark.
   - El worker lo ejecuta como proceso aparte, en otro contenedor sin red.
   - El intercambio es por archivos (cola `pcap/inbox` y `pcap/outbox`).
   - El código del proyecto sigue siendo Apache-2.0.
@@ -100,7 +100,7 @@ Las condiciones de servicios no son licencias de software, pero limitan el uso:
 | AlienVault OTX | Requiere cuenta y clave propia; revisar sus términos para uso comercial |
 | OpenRouter y proveedores de LLM | Cada usuario acepta los términos del proveedor; solo datos sintéticos en desarrollo (decisión del proyecto) |
 
-SOC Agent no incluye claves ni cuentas: cada usuario configura las suyas.
+VIGIL no incluye claves ni cuentas: cada usuario configura las suyas.
 
 ## 7. Pendiente antes de un lanzamiento
 

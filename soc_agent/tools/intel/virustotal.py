@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
+from soc_agent.branding import NAME
 from soc_agent.domain.intel import IntelVerdict, ProviderVerdict
 from soc_agent.tools.intel import Get, ProviderError, http_get, retry_after
 from soc_agent.tools.ioc import Ioc
@@ -77,7 +78,7 @@ class VirusTotalProvider:
             raise ProviderError(f"VirusTotal no consulta IOC de tipo {ioc.kind}")
         status, wait, body = self._get(
             f"{BASE}/api/v3/{_COLLECTION[ioc.kind]}/{_object_id(ioc)}",
-            {"Accept": "application/json", "User-Agent": "soc-agent", "x-apikey": self._api_key},
+            {"Accept": "application/json", "User-Agent": NAME, "x-apikey": self._api_key},
             self.timeout_s,
         )
         gui = _GUI.get(ioc.kind)

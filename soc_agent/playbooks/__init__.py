@@ -1,4 +1,4 @@
-"""Definiciones YAML de playbooks distribuidas con SOC Agent."""
+"""Definiciones YAML de playbooks distribuidas con VIGIL."""
 
 from importlib.resources import files
 

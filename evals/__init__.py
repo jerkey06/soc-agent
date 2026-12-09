@@ -1,1 +1,1 @@
-"""Evaluaciones de desarrollo de SOC Agent."""
+"""Evaluaciones de desarrollo de VIGIL."""

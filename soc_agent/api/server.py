@@ -20,6 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from soc_agent.app import cases, intel, investigations, reports, review, verify
 from soc_agent.app.workspace import Workspace, required_env
+from soc_agent.branding import DESCRIPTOR, NAME, TAGLINE
 from soc_agent.domain.models import Classification, Confidence, Severity
 
 MIN_TOKEN = 32
@@ -90,7 +91,11 @@ def create_app(workspace: Workspace, token: str, allowed_hosts: list[str] | None
 
     # Sin /docs ni /redoc: cargan JavaScript de una CDN.
     api = FastAPI(
-        title="SOC Agent", docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json"
+        title=NAME,
+        description=f"{DESCRIPTOR}\n\n{TAGLINE}",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url="/api/v1/openapi.json",
     )
     # Rechaza otros Host (DNS rebinding desde un navegador local); no hay CORS.
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or LOOPBACK_HOSTS)

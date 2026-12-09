@@ -23,6 +23,7 @@ from reportlab.platypus import (
 )
 from reportlab.platypus.doctemplate import LayoutError
 
+from soc_agent.branding import NAME
 from soc_agent.reporting.defang import defang
 from soc_agent.reporting.models import IncidentReport
 from soc_agent.reporting.presentation import (
@@ -39,8 +40,8 @@ _TEAL = colors.HexColor("#125b63")
 _MUTED = colors.HexColor("#516170")
 _RULE = colors.HexColor("#d7dee4")
 _PANEL = colors.HexColor("#eff4f7")
-_FONT = "SocReportSans"
-_BOLD = "SocReportSans-Bold"
+_FONT = "VigilReportSans"
+_BOLD = "VigilReportSans-Bold"
 _MARGIN = 44
 
 
@@ -241,7 +242,7 @@ class _Page:
         canvas.line(_MARGIN, 38, width - _MARGIN, 38)
         canvas.setFillColor(_TEAL)
         canvas.setFont(_BOLD, 9)
-        canvas.drawString(_MARGIN, height - 33, "SOC AGENT")
+        canvas.drawString(_MARGIN, height - 33, NAME)
         canvas.setFont(_FONT, 9)
         canvas.setFillColor(_MUTED)
         canvas.drawRightString(
@@ -264,7 +265,7 @@ def render_pdf(report: IncidentReport) -> bytes:
         leftMargin=_MARGIN,
         rightMargin=_MARGIN,
         title=TITLES["title"][page.lang],
-        author="SOC Agent",
+        author=NAME,
         lang=report.language,
     )
     try:

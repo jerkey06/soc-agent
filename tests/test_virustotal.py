@@ -82,6 +82,7 @@ def test_request_paths_and_key_header(value, kind, path):
     VirusTotalProvider(FAKE, get=get).lookup(_ioc(value, kind))
     url, headers = get.calls[0]
     assert url == f"https://www.virustotal.com/api/v3/{path}"
+    assert headers["User-Agent"] == "VIGIL"
     assert headers["x-apikey"] == FAKE and "=" not in url.rsplit("/", 1)[1]
 
 

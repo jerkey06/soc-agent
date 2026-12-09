@@ -1,3 +1,3 @@
-"""SOC Agent: asistente de investigación para analistas SOC L1."""
+"""VIGIL, agente autónomo de investigación de seguridad."""
 
 __version__ = "0.1.0.dev0"

@@ -19,6 +19,7 @@ from ipaddress import ip_address
 from typing import Any
 from urllib.parse import quote
 
+from soc_agent.branding import NAME
 from soc_agent.domain.intel import IntelVerdict, ProviderVerdict
 from soc_agent.tools.intel import Get, ProviderError, http_get, retry_after
 from soc_agent.tools.ioc import Ioc
@@ -66,7 +67,7 @@ class OtxProvider:
     def lookup(self, ioc: Ioc) -> ProviderVerdict:
         api_type, web_type = _paths(ioc)
         value = quote(ioc.value, safe="")
-        headers = {"Accept": "application/json", "User-Agent": "soc-agent"}
+        headers = {"Accept": "application/json", "User-Agent": NAME}
         if self._api_key:
             headers["X-OTX-API-KEY"] = self._api_key
         status, wait, body = self._get(
