@@ -144,6 +144,19 @@ soc investigate alert.json --log auth.log --json
 soc report INC-00142 --format json --language es
 ```
 
+Para guardar el mismo borrador validado como PDF, elige el idioma y la ruta:
+
+```bash
+soc report INC-00142 --format pdf --language es --output incidente.pdf
+```
+
+El PDF usa la plantilla de SOC Agent, con las quince secciones, números de
+página e índice de evidencias. El índice conserva los identificadores,
+referencias y hashes. El JSON conserva el contenido estructurado completo.
+Los textos de los originales y los hallazgos conservan su idioma. Los
+caracteres que la fuente no admite se muestran como `[U+XXXX]`.
+[Documentación de ReportLab](https://docs.reportlab.com/reportlab/userguide/ch5_platypus/)
+
 `alert.json` admite esta estructura. Usa marcas ISO 8601 con zona horaria
 y una ventana con inicio inclusivo y fin exclusivo.
 

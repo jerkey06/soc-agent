@@ -8,6 +8,7 @@ import getpass
 import json as jsonlib
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 
 import typer
@@ -517,25 +518,40 @@ def investigate(
 @app.command()
 def report(
     case_id: Annotated[str, typer.Argument(help="ID del caso")],
-    _format: Annotated[
-        Literal["json"], typer.Option("--format", help="Formato del informe")
+    report_format: Annotated[
+        Literal["json", "pdf"], typer.Option("--format", help="Formato del informe")
     ] = "json",
     language: Annotated[
         Literal["es", "en"], typer.Option("--language", help="Idioma del informe")
     ] = "es",
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Ruta de salida", dir_okay=False)
+    ] = None,
 ) -> None:
-    """Valida y exporta el borrador del informe por la salida estándar."""
+    """Valida y exporta el borrador del informe."""
     try:
         ws = workspace.Workspace.from_env()
         try:
             with ws.transaction() as conn:
-                data = reports.export_incident_report_json(conn, case_id, language=language)
+                export = (
+                    reports.export_incident_report_pdf
+                    if report_format == "pdf"
+                    else reports.export_incident_report_json
+                )
+                data = export(conn, case_id, language=language)
         finally:
             ws.close()
+        if output is not None:
+            target = output.expanduser()
+            with TemporaryDirectory(dir=target.parent) as directory:
+                staged = Path(directory) / "report"
+                staged.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+                staged.replace(target)
+        else:
+            typer.echo(data, nl=False)
     except ERRORS as e:
         typer.echo(f"Error al exportar el informe. {e}", err=True)
         raise typer.Exit(2) from None
-    typer.echo(data, nl=False)
 
 
 @attack_app.command("load")

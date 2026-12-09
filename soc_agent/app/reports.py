@@ -31,6 +31,7 @@ from soc_agent.reporting.models import (
     ReportEvidence,
     ReportLanguage,
 )
+from soc_agent.reporting.pdf import render_pdf
 from soc_agent.reporting.validation import validate_report
 from soc_agent.storage.tables import alert, artifact, evidence, tool_run
 from soc_agent.tools.logs.query import QueryPage
@@ -303,14 +304,13 @@ def validate_incident_report(conn: Connection, case_id: str, report: IncidentRep
     validate_report(report, reference)
 
 
-def export_incident_report_json(
+def _exportable_report(
     conn: Connection,
     case_id: str,
-    *,
-    language: ReportLanguage = "es",
-    confidentiality: Confidentiality = "internal",
-    timeline_limit: int = 100,
-) -> str:
+    language: ReportLanguage,
+    confidentiality: Confidentiality,
+    timeline_limit: int,
+) -> IncidentReport:
     report = build_incident_report(
         conn,
         case_id,
@@ -319,4 +319,26 @@ def export_incident_report_json(
         timeline_limit=timeline_limit,
     )
     validate_report(report, report)
-    return report.to_json()
+    return report
+
+
+def export_incident_report_json(
+    conn: Connection,
+    case_id: str,
+    *,
+    language: ReportLanguage = "es",
+    confidentiality: Confidentiality = "internal",
+    timeline_limit: int = 100,
+) -> str:
+    return _exportable_report(conn, case_id, language, confidentiality, timeline_limit).to_json()
+
+
+def export_incident_report_pdf(
+    conn: Connection,
+    case_id: str,
+    *,
+    language: ReportLanguage = "es",
+    confidentiality: Confidentiality = "internal",
+    timeline_limit: int = 100,
+) -> bytes:
+    return render_pdf(_exportable_report(conn, case_id, language, confidentiality, timeline_limit))

@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 from typer.testing import CliRunner
 
-from soc_agent.app import cases, investigations, timeline, workspace
+from soc_agent.app import cases, investigations, reports, timeline, workspace
 from soc_agent.cli import main as cli_main
 from soc_agent.cli.main import app
 from soc_agent.core import states
@@ -381,3 +381,25 @@ def test_investigate_ingests_web_application_and_wazuh_logs(conn, monkeypatch, t
     ]
     result = query_events(conn, case_id, QueryIn(class_uid=0), timeout_s=30)
     assert [event.parser for event in result.events] == ["app_json@1", "app_csv@1"]
+
+
+def test_pdf_export_validates_and_writes_binary_output(conn, monkeypatch, tmp_path):
+    _use(monkeypatch, FakeWorkspace(conn, ArtifactStore(tmp_path / "store")))
+    case_id = "INC-TEST-1"
+    path = tmp_path / "informe.pdf"
+    args = ["report", case_id, "--format", "pdf", "--language", "es"]
+    result = runner.invoke(app, [*args, "--output", str(path)])
+    assert result.exit_code == 0 and not result.stdout
+    assert path.read_bytes().startswith(b"%PDF-")
+    stream = runner.invoke(app, args)
+    assert stream.exit_code == 0 and stream.stdout_bytes.startswith(b"%PDF-")
+
+    def invalid(*args):
+        raise ValueError("Informe de prueba inválido")
+
+    monkeypatch.setattr(reports, "validate_report", invalid)
+    before = path.read_bytes()
+    failed = runner.invoke(app, [*args, "--output", str(path)])
+    assert failed.exit_code == 2 and not failed.stdout
+    assert "Informe de prueba inválido" in failed.stderr
+    assert path.read_bytes() == before
