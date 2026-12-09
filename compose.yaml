@@ -43,6 +43,7 @@ services:
       SOC_LLM_MODEL: ${SOC_LLM_MODEL:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OTX_API_KEY: ${OTX_API_KEY:-}
+      VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
     volumes:
       - artifacts:/home/soc/artifacts
       - ./entrada:/home/soc/entrada:ro # archivos para /adjuntar, en solo lectura
