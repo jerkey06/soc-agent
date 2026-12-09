@@ -35,6 +35,7 @@ from vigil_investigate.app import (
     workspace,
 )
 from vigil_investigate.app import corrections as corrections_app
+from vigil_investigate.app import demo as demo_app
 from vigil_investigate.app import doctor as doctor_app
 from vigil_investigate.app import intel as intel_app
 from vigil_investigate.app import review as review_app
@@ -121,7 +122,23 @@ def main(ctx: typer.Context) -> None:
             if ctx.invoked_subcommand == "config":
                 _warn(str(e))
     if ctx.invoked_subcommand is None:
+        if _first_run():
+            if not _interactive():
+                _fail(RuntimeError(f"{NAME} no está configurado: ejecuta vigil init"))
+                raise typer.Exit(2)
+            console.print(f"Primera vez con {NAME}: vamos a configurarlo.", markup=False)
+            init()
+            return
         session()
+
+
+def _interactive() -> bool:
+    return sys.stdin.isatty()
+
+
+def _first_run() -> bool:
+    """Sin config.toml y sin base: ni vigil init ni Compose (que da VIGIL_DATABASE_URL)."""
+    return not config.config_path().is_file() and not get_env("VIGIL_DATABASE_URL")
 
 
 # --- Sesión interactiva ---
@@ -552,6 +569,10 @@ def investigate(
     if json:
         typer.echo(result.model_dump_json(indent=2))
         return
+    _show_investigation(result)
+
+
+def _show_investigation(result) -> None:
     case = result.case
     console.print(f"Caso {case.id} · {case.state}", markup=False)
     if case.classification is not None:
@@ -1419,7 +1440,10 @@ def init(
         _managed_db()
     for name in _missing_secrets(values):
         _warn(f"falta {name}: guárdala con vigil secret set {name}")
-    console.print("Listo. Escribe vigil para abrir la sesión.", markup=False)
+    console.print(
+        "Listo. Prueba vigil demo con un caso sintético, o escribe vigil para abrir la sesión.",
+        markup=False,
+    )
 
 
 def _managed_db() -> None:
@@ -1552,3 +1576,38 @@ def doctor(
     console.print(f"{failed} fallos, {warned} avisos.", markup=False)
     if failed:
         raise typer.Exit(1)
+
+
+# --- Demo (H6-09) ---
+
+
+@app.command()
+def demo() -> None:
+    """Investiga un caso sintético de fuerza bruta SSH para probar VIGIL en un minuto."""
+    console.print(
+        f"Alerta de demostración: {' con '.join(demo_app.FILES)} "
+        "(fuerza bruta SSH, datos sintéticos; nada sale de la máquina).",
+        markup=False,
+    )
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                result = demo_app.investigate(conn, ws.store, _analyst())
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        console.print("Comprueba la instalación con vigil doctor.", markup=False)
+        raise typer.Exit(2) from None
+    _show_investigation(result)
+    case_id = result.case.id
+    steps = [
+        (f"vigil review {case_id}", "revisar y decidir"),
+        (f"vigil report {case_id} --format pdf", "informe"),
+        (f"vigil verify {case_id}", "verificar el ledger"),
+        (f"vigil, y luego /abrir {case_id}", "seguir en la sesión"),
+    ]
+    console.print("\nSiguientes pasos:", markup=False)
+    for command, what in steps:
+        console.print(f"  {command:42} {what}", markup=False, highlight=False)

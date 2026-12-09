@@ -45,6 +45,7 @@ class FakeWorkspace:
 
 def _use(monkeypatch, ws):
     monkeypatch.setattr(workspace.Workspace, "from_env", classmethod(lambda cls: ws))
+    monkeypatch.setattr(cli_main, "_first_run", lambda: False)  # instalación ya configurada
     monkeypatch.setattr(cli_main.console, "width", 200)  # sin cortes de línea en las aserciones
 
 
@@ -65,6 +66,7 @@ def test_help_shows_the_product_identity():
 
 def test_session_without_config_exits_2(monkeypatch):
     monkeypatch.delenv("VIGIL_DATABASE_URL", raising=False)
+    monkeypatch.setattr(cli_main, "_first_run", lambda: False)  # config.toml sin base
     res = runner.invoke(app, [])
     assert res.exit_code == 2
     assert "VIGIL_DATABASE_URL" in res.output

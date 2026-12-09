@@ -169,6 +169,7 @@ ledger, cada original aparece con su SHA-256 y los IOC salen desactivados (`auth
 pip install git+https://github.com/jerkey06/vigil.git
 vigil init      # configura y prepara PostgreSQL en Docker (contenedor vigil-db)
 vigil doctor    # comprueba que todo esté listo
+vigil demo      # investiga un caso sintético de fuerza bruta en segundos
 ```
 
 ### Con Docker Compose

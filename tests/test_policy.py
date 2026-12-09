@@ -71,6 +71,7 @@ def test_session_policy_needs_open_case(monkeypatch, tmp_path):
     ws = type("W", (), {"store": ArtifactStore(tmp_path), "close": lambda self: None})()
     monkeypatch.setattr(workspace.Workspace, "from_env", classmethod(lambda cls: ws))
     monkeypatch.setattr(cli_main.console, "width", 200)
+    monkeypatch.setattr(cli_main, "_first_run", lambda: False)
     res = CliRunner().invoke(app, [], input="/politica remoto\n/ayuda\n")
     assert "No hay un caso abierto" in res.output
     assert "/politica [local|seudonimizado|remoto]" in res.output
