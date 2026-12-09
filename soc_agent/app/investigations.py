@@ -1,11 +1,12 @@
 """Abre un caso local desde una alerta y ejecuta el playbook de su categoría."""
 
 import json
+import re
 import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, BinaryIO, Literal
 
 import sqlalchemy as sa
 from pydantic import (
@@ -33,7 +34,14 @@ from soc_agent.playbooks.schema import load_playbook
 from soc_agent.storage.tables import alert
 from soc_agent.tools.intel import IntelProvider
 from soc_agent.tools.ioc import ioc_id
-from soc_agent.tools.logs import linux_auth, powershell, sysmon, windows_security
+from soc_agent.tools.logs import (
+    linux_auth,
+    powershell,
+    structured,
+    sysmon,
+    web_access,
+    windows_security,
+)
 
 _MAX_ALERT_BYTES = 1024 * 1024
 Source = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
@@ -156,12 +164,30 @@ def _record_observations(conn: Connection, case_id: str, playbook: str) -> tuple
     return tuple(observed)
 
 
-def _parser(path: Path) -> str:
-    if path.suffix.lower() not in _WINDOWS_SUFFIXES:
-        return linux_auth.NAME
-    with path.open("rb") as f:
-        found = windows_security.provider(f)
-    return _WINDOWS_PARSERS.get(found or "", windows_security.NAME)
+def _parser(path: Path, source: BinaryIO) -> str:
+    suffix = path.suffix.lower()
+    if suffix in _WINDOWS_SUFFIXES:
+        found = windows_security.provider(source)
+        return _WINDOWS_PARSERS.get(found or "", windows_security.NAME)
+    if suffix == ".csv":
+        return structured.APP_CSV
+    if path.name.lower().endswith(".wazuh.json"):
+        return structured.WAZUH
+
+    preview = source.read(64 * 1024).decode("utf-8-sig", "replace")
+    if suffix in {".json", ".jsonl", ".ndjson"} or preview.lstrip().startswith(("{", "[")):
+        if "__REALTIME_TIMESTAMP" in preview and '"MESSAGE"' in preview:
+            return linux_auth.NAME
+        if (
+            re.search(r'"_index"\s*:\s*"wazuh-', preview)
+            or re.search(r'"(?:rule|decoder)"\s*:\s*\{', preview)
+            and re.search(r'"(?:agent|manager)"\s*:\s*\{', preview)
+        ):
+            return structured.WAZUH
+        return structured.APP_JSON
+    if any(web_access.recognized(line) for line in preview.split("\n", 32)[:32]):
+        return web_access.NAME
+    return linux_auth.NAME
 
 
 def _reputation(
@@ -229,7 +255,8 @@ def investigate_alert(
     seen = set()
     for path in logs:
         log = cases.add_artifact(conn, store, case.id, path)
-        parser = _parser(path)
+        with store.open(log.sha256) as source:
+            parser = _parser(path, source)
         if (log.id, parser) not in seen:
             ingest(conn, store, case.id, log.id, parser)
             seen.add((log.id, parser))

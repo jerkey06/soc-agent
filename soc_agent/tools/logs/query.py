@@ -34,7 +34,7 @@ class QueryIn(BaseModel):
     user: str | None = Field(default=None, min_length=1, max_length=256)
     ip: IPvAnyAddress | None = None
     src_ip: IPvAnyAddress | None = None
-    class_uid: int | None = Field(default=None, strict=True, ge=1, le=2**31 - 1)
+    class_uid: int | None = Field(default=None, strict=True, ge=0, le=2**31 - 1)
     activity_id: int | None = Field(default=None, strict=True, ge=0, le=2**31 - 1)
     status_id: int | None = Field(default=None, strict=True, ge=0, le=2**31 - 1)
     host: str | None = Field(default=None, min_length=1, max_length=256)

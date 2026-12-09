@@ -15,12 +15,24 @@ from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.observability import log_context
 from soc_agent.storage.tables import artifact, event
-from soc_agent.tools.logs import linux_auth, powershell, sysmon, windows_security
+from soc_agent.tools.logs import (
+    linux_auth,
+    powershell,
+    structured,
+    sysmon,
+    web_access,
+    windows_security,
+)
 
 log = logging.getLogger(__name__)
 
-# nombre → (nombre@versión, fábrica(case_id, artifact_id, year, tz)); year y tz solo
-# los usa el syslog clásico, que no trae año ni zona horaria.
+
+def _log_factory(name: str):
+    return lambda case, art, _year, tz: structured.LogParser(case, art, name, tz)
+
+
+# nombre → (nombre@versión, fábrica(case_id, artifact_id, year, tz)).
+# El año se usa en syslog clásico y la zona cuando la fuente no trae desfase.
 PARSERS = {
     linux_auth.NAME: (
         linux_auth.PARSER,
@@ -44,6 +56,10 @@ PARSERS = {
             windows_security.Options(case, art)
         ),
     ),
+    **{
+        name: (f"{name}@1", _log_factory(name))
+        for name in (web_access.NAME, structured.APP_JSON, structured.APP_CSV, structured.WAZUH)
+    },
 }
 
 

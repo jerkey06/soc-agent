@@ -12,11 +12,13 @@ from soc_agent.app import cases, investigations, timeline, workspace
 from soc_agent.cli import main as cli_main
 from soc_agent.cli.main import app
 from soc_agent.core import states
+from soc_agent.core.events import query_events
 from soc_agent.core.ingest import ingest
 from soc_agent.domain.models import Investigation
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.storage.tables import evidence, investigation, ledger_entry
+from soc_agent.tools.logs.query import QueryIn
 
 runner = CliRunner()
 PCAP = b"\xd4\xc3\xb2\xa1\x02\x00\x04\x00" + b"\x00" * 16
@@ -330,3 +332,50 @@ def test_attach_eml_persists_analysis_and_ledger(conn, monkeypatch, tmp_path):
     entry = ledger.entries(conn, row.investigation_id)[-1]
     assert entry.content["tool"] == "email.analyze"
     assert entry.content["evidence"] == [{"id": row.id, "sha256": row.sha256}]
+
+
+def test_investigate_ingests_web_application_and_wazuh_logs(conn, monkeypatch, tmp_path):
+    _use(monkeypatch, FakeWorkspace(conn, ArtifactStore(tmp_path / "store")))
+    alert = tmp_path / "alert.json"
+    alert.write_text('{"alert_category":"authentication_failure"}', encoding="utf-8")
+    logs = {
+        "access.log": '192.0.2.10 - ana [08/Dec/2026:12:00:00 +0000] "GET /estado HTTP/1.1" 200 42',
+        "app.json": '{"timestamp":"2026-12-08T12:00:01Z","host":"api"}',
+        "app.csv": "timestamp,host\n2026-12-08T12:00:02Z,api",
+        "alerts.json": json.dumps(
+            {
+                "timestamp": "2026-12-08T12:00:03Z",
+                "agent": {"name": "srv"},
+                "rule": {"groups": ["authentication_failed"]},
+                "data": {"srcip": "192.0.2.11", "dstuser": "ana"},
+            }
+        ),
+    }
+    args = ["investigate", str(alert), "--json"]
+    for name, text in logs.items():
+        path = tmp_path / name
+        path.write_text(text + "\n", encoding="utf-8")
+        args.extend(["--log", str(path)])
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    case_id = json.loads(result.stdout)["case"]["id"]
+    chain = ledger.entries(conn, case_id)
+    ingested = [entry.content for entry in chain if entry.entry_type == "events_ingested"]
+    assert [item["parser"] for item in ingested] == [
+        "web_access@1",
+        "app_json@1",
+        "app_csv@1",
+        "wazuh@1",
+    ]
+    assert all(item["count"] == 1 and len(item["events_sha256"]) == 64 for item in ingested)
+    assert not ledger.verify_chain(chain)
+    timeline = runner.invoke(app, ["timeline", case_id, "--json"])
+    assert timeline.exit_code == 0, timeline.output
+    assert [item["source_ref"] for item in json.loads(timeline.stdout)["events"]] == [
+        "line:1",
+        "line:1",
+        "line:2",
+        "line:1",
+    ]
+    result = query_events(conn, case_id, QueryIn(class_uid=0), timeout_s=30)
+    assert [event.parser for event in result.events] == ["app_json@1", "app_csv@1"]

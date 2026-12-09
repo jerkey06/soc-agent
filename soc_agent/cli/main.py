@@ -464,8 +464,8 @@ def investigate(
         list[Path] | None,
         typer.Option(
             "--log",
-            help="Log Linux o de Windows (.evtx o .xml: Seguridad, Sysmon o PowerShell). "
-            "Se puede repetir.",
+            help="Log Linux, Windows (.evtx o .xml), web Common/Combined, "
+            "aplicaciones JSON/CSV o Wazuh JSON. Se puede repetir.",
             exists=True,
             dir_okay=False,
             readable=True,

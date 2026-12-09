@@ -25,10 +25,12 @@ class TzSource(StrEnum):
 class OcsfClass(IntEnum):
     """class_uid de OCSF que usa el MVP."""
 
+    BASE_EVENT = 0
     PROCESS_ACTIVITY = 1007
     SCRIPT_ACTIVITY = 1009
     AUTHENTICATION = 3002
     NETWORK_ACTIVITY = 4001
+    HTTP_ACTIVITY = 4002
     DNS_ACTIVITY = 4003
 
 
