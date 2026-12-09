@@ -202,9 +202,9 @@ docker compose --profile pcap run --rm --build --no-deps -T app python - < scrip
 llamador ya abrió. `PcapQueue.result(job_id)` devuelve `None` mientras
 está pendiente y un `CaptureResult` cuando termina. Al consumir el resultado,
 `PcapQueue.remove_completed(job_id)` libera la copia de trabajo. El resultado
-contiene el estado y, si terminó bien, el número de paquetes. Una interrupción
-del ejecutor marca el trabajo como fallido al reiniciar y deja avanzar la cola.
-Las capturas originales permanecen en el almacén del caso.
+contiene el estado y, si terminó bien, el número de paquetes y el análisis.
+Una interrupción del ejecutor marca el trabajo como fallido al reiniciar y
+deja avanzar la cola. Las capturas originales permanecen en el almacén del caso.
 
 El contenedor usa UID 10001, sistema raíz de solo lectura, red desactivada y
 capacidades eliminadas. Recibe la cola de entrada en solo lectura y escribe
@@ -212,8 +212,20 @@ en un volumen separado de resultados. Los límites actuales son 500 MB por
 captura, un millón de paquetes, 300 segundos de TShark, 0,5 CPU, 384 MiB de
 memoria y 32 procesos o hilos. La salida temporal usa un tmpfs de 16 MiB.
 
-Este ejecutor cuenta paquetes. La extracción de campos corresponde a H4-02
-y el comando `soc analyze` corresponde a H4-04. La imagen separada instala
+El análisis incluye conversaciones IP bidireccionales con puertos TCP o UDP
+cuando estén disponibles, consultas y respuestas DNS, método, host, ruta y
+estado de HTTP visible, y metadatos TLS visibles como SNI, versiones y huellas
+SHA-256 de certificados. Cada observación referencia su trama y cada
+conversación conserva la primera y la última. El análisis omite el cuerpo de
+HTTP, los parámetros de consulta y los bytes de los certificados. El contenido
+cifrado permanece sin inspeccionar.
+
+El resultado conserva hasta 128 conversaciones y 64 observaciones por
+protocolo. `limited` indica qué secciones o campos alcanzaron un límite.
+Si una trama de la salida de TShark supera 512 KiB o el resultado serializado
+supera 1 MiB, el trabajo devuelve `output_limit`.
+
+El comando `soc analyze` corresponde a H4-04. La imagen separada instala
 TShark desde Debian. La revisión de distribución de la imagen y sus avisos
 corresponde a H5-12. [Manual de TShark](https://www.wireshark.org/docs/man-pages/tshark.html)
 

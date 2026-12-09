@@ -1,39 +1,165 @@
 """Prueba el ejecutor real desde el contenedor de aplicación."""
 
 import io
+import ipaddress
 import struct
 import time
+from base64 import b64decode
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from soc_agent.pcap.models import CaptureAnalysis
 from soc_agent.pcap.queue import MAX_CAPTURE_BYTES, CaptureResult, CaptureStatus, PcapQueue
 
-# Trama Ethernet sintética con EtherType experimental y sin contenido de aplicación.
-_FRAME = bytes.fromhex("02000000000202000000000188b5") + bytes(46)
+# Tramas sintéticas creadas en memoria y leídas solo desde la captura.
+_ETHERNET = bytes.fromhex("0200000000020200000000010800")
+_CLIENT = "192.0.2.10"
+_SERVER = "198.51.100.20"
 _PCAP_HEADER = struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
-_PCAP = _PCAP_HEADER + struct.pack("<IIII", 1, 0, len(_FRAME), len(_FRAME)) + _FRAME
-_PCAPNG_SIZE = 32 + len(_FRAME)
-_PCAPNG = (
-    struct.pack("<IIIHHqI", 0x0A0D0D0A, 28, 0x1A2B3C4D, 1, 0, -1, 28)
-    + struct.pack("<IIHHII", 1, 20, 1, 0, 65535, 20)
-    + struct.pack("<IIIIIII", 6, _PCAPNG_SIZE, 0, 0, 0, len(_FRAME), len(_FRAME))
-    + _FRAME
-    + struct.pack("<I", _PCAPNG_SIZE)
+
+
+# Certificado público autofirmado de tls.example para la trama sintética.
+_CERTIFICATE = b64decode(
+    "MIIBbzCCARSgAwIBAgIBKjAKBggqhkjOPQQDAjAWMRQwEgYDVQQDDAt0bHMuZXhhbXBsZTAeFw0yNjEyMDkwMzM2"
+    "MTFaFw0yNzEyMDkwMzM2MTFaMBYxFDASBgNVBAMMC3Rscy5leGFtcGxlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcD"
+    "QgAEYJRyqrRfxcdgQ3HyqZBYXbRM9zxpAL16sXwvg7rfW6wabjosq3WNs44CsErayKMmy5O8DSGkLtBPhSgN26fJ"
+    "0aNTMFEwHQYDVR0OBBYEFL8Y6FKbsI3qQqDMJwZkWCj4nhWmMB8GA1UdIwQYMBaAFL8Y6FKbsI3qQqDMJwZkWCj4"
+    "nhWmMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIhAKqyStvZ+LH38hX9Zh2XGdmwa3UQEQIwzJt0"
+    "eGVNnKZMAiEA7K+ZHhS/aqnpTWuVOSmTlyWGUksiB19X3+ZouBXjVe4="
 )
+_CERTIFICATE_SHA256 = "11625b225b18389f8545ccac42ae6203fddb4b741de7a0e4ed1fd11a9d20ac98"
+
+
+def ipv4(src: str, dst: str, protocol: int, payload: bytes) -> bytes:
+    header = struct.pack(
+        "!BBHHHBBH4s4s",
+        0x45,
+        0,
+        20 + len(payload),
+        1,
+        0,
+        64,
+        protocol,
+        0,
+        ipaddress.IPv4Address(src).packed,
+        ipaddress.IPv4Address(dst).packed,
+    )
+    return _ETHERNET + header + payload
+
+
+def udp(src: str, dst: str, src_port: int, dst_port: int, payload: bytes) -> bytes:
+    header = struct.pack("!HHHH", src_port, dst_port, 8 + len(payload), 0)
+    return ipv4(src, dst, 17, header + payload)
+
+
+def tcp(src: str, dst: str, src_port: int, dst_port: int, payload: bytes) -> bytes:
+    header = struct.pack("!HHIIHHHH", src_port, dst_port, 1, 1, 0x5018, 4096, 0, 0)
+    return ipv4(src, dst, 6, header + payload)
+
+
+def client_hello() -> bytes:
+    name = b"tls.example"
+    server_name = struct.pack("!HBH", 3 + len(name), 0, len(name)) + name
+    sni = struct.pack("!HH", 0, len(server_name)) + server_name
+    versions = struct.pack("!HHBHH", 43, 5, 4, 0x0304, 0x0303)
+    extensions = sni + versions
+    data = b"\x03\x03" + bytes(32) + bytes.fromhex("0000041301c02f0100")
+    data += struct.pack("!H", len(extensions)) + extensions
+    handshake = b"\x01" + len(data).to_bytes(3, "big") + data
+    return struct.pack("!BHH", 22, 0x0301, len(handshake)) + handshake
+
+
+def server_handshake() -> bytes:
+    hello = bytes.fromhex("0303") + bytes(32) + bytes.fromhex("00c02f000000")
+    certificate = len(_CERTIFICATE).to_bytes(3, "big") + _CERTIFICATE
+    chain = len(certificate).to_bytes(3, "big") + certificate
+    handshake = b"\x02" + len(hello).to_bytes(3, "big") + hello
+    handshake += b"\x0b" + len(chain).to_bytes(3, "big") + chain
+    return struct.pack("!BHH", 22, 0x0303, len(handshake)) + handshake
+
+
+def pcap(frames: list[bytes]) -> bytes:
+    return _PCAP_HEADER + b"".join(
+        struct.pack("<IIII", packet, 0, len(frame), len(frame)) + frame
+        for packet, frame in enumerate(frames, 1)
+    )
+
+
+def pcapng(frames: list[bytes]) -> bytes:
+    output = bytearray(
+        struct.pack("<IIIHHqI", 0x0A0D0D0A, 28, 0x1A2B3C4D, 1, 0, -1, 28)
+        + struct.pack("<IIHHII", 1, 20, 1, 0, 65535, 20)
+    )
+    for packet, frame in enumerate(frames, 1):
+        padded = frame + bytes((-len(frame)) % 4)
+        size = 32 + len(padded)
+        output += struct.pack("<IIIIIII", 6, size, 0, 0, packet, len(frame), len(frame))
+        output += padded + struct.pack("<I", size)
+    return bytes(output)
+
+
+def capture_frames() -> list[bytes]:
+    question = b"\x03dns\x07example\x00" + struct.pack("!HH", 1, 1)
+    query = struct.pack("!6H", 1, 0x0100, 1, 0, 0, 0) + question
+    answer = struct.pack("!6H", 1, 0x8180, 1, 1, 0, 0) + question
+    answer += struct.pack("!HHHIH", 0xC00C, 1, 1, 60, 4) + bytes([203, 0, 113, 7])
+    request = b"GET /status?fixture=only HTTP/1.1\r\nHost: web.example\r\n\r\n"
+    response = b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"
+    return [
+        udp(_CLIENT, _SERVER, 45000, 53, query),
+        udp(_SERVER, _CLIENT, 53, 45000, answer),
+        tcp(_CLIENT, _SERVER, 45001, 80, request),
+        tcp(_SERVER, _CLIENT, 80, 45001, response),
+        tcp(_CLIENT, _SERVER, 45002, 443, client_hello()),
+        tcp(_SERVER, _CLIENT, 443, 45002, server_handshake()),
+    ]
+
+
+def check_fields(analysis: CaptureAnalysis) -> None:
+    assert not analysis.limited
+    assert not analysis.encrypted_payload_inspected
+    assert len(analysis.conversations) == 3
+    udp_flow = next(item for item in analysis.conversations if item.transport == "udp")
+    assert (udp_flow.a.port, udp_flow.b.port) == (45000, 53)
+    assert (udp_flow.packets_a_to_b, udp_flow.packets_b_to_a) == (1, 1)
+    assert (udp_flow.first_packet, udp_flow.last_packet) == (1, 2)
+    dns_query, dns_answer = analysis.dns
+    assert dns_query.packet == 1 and dns_query.query_names == ["dns.example"]
+    assert dns_query.query_types == [1] and not dns_query.response
+    assert dns_answer.packet == 2 and dns_answer.response and dns_answer.response_code == 0
+    assert [str(addr) for addr in dns_answer.addresses] == ["203.0.113.7"]
+    http_request, http_response = analysis.http
+    assert (http_request.packet, http_request.method, http_request.host, http_request.path) == (
+        3,
+        "GET",
+        "web.example",
+        "/status",
+    )
+    assert http_response.packet == 4 and http_response.status == 204
+    tls, tls_server = analysis.tls
+    assert tls.packet == 5 and tls.server_name == "tls.example"
+    assert tls.offered_versions == ["0x0304", "0x0303"] and tls.negotiated_version is None
+    assert tls_server.packet == 6 and tls_server.negotiated_version == "0x0303"
+    assert tls_server.certificate_sha256 == [_CERTIFICATE_SHA256]
 
 
 def main() -> None:
     queue = PcapQueue()
-    good = CaptureResult(CaptureStatus.OK, 1)
+    frames = capture_frames()
+    good = CaptureResult(CaptureStatus.OK, len(frames))
+    binary = pcap(frames)
     experiments = (
-        ("PCAP", _PCAP, good),
-        ("PCAP truncado", _PCAP[:-1], CaptureResult(CaptureStatus.INVALID_CAPTURE)),
-        ("PCAPNG", _PCAPNG, good),
+        ("PCAP", binary, good),
+        ("PCAP truncado", binary[:-1], CaptureResult(CaptureStatus.INVALID_CAPTURE)),
+        ("PCAPNG", pcapng(frames), good),
     )
     for label, capture, expected in experiments:
         job = queue.submit(io.BytesIO(capture))
-        check_result(queue, job, label, expected)
+        result = check_result(queue, job, label, expected)
+        if expected.status == CaptureStatus.OK:
+            assert result.analysis is not None
+            check_fields(result.analysis)
 
     # Publica un archivo disperso para probar el límite real del worker sin copiar 500 MB.
     with TemporaryDirectory(dir=queue.inbox) as stage:
@@ -45,13 +171,19 @@ def main() -> None:
     check_result(queue, job, "PCAP fuera de límite", CaptureResult(CaptureStatus.TOO_LARGE))
 
 
-def check_result(queue: PcapQueue, job: str, label: str, expected: CaptureResult) -> None:
+def check_result(queue: PcapQueue, job: str, label: str, expected: CaptureResult) -> CaptureResult:
     deadline = time.monotonic() + 30
     while (result := queue.result(job)) is None and time.monotonic() < deadline:
         time.sleep(0.1)
-    assert result == expected, (label, result, expected)
+    assert result is not None, label
+    assert (result.status, result.packets) == (expected.status, expected.packets), (
+        label,
+        result,
+        expected,
+    )
     queue.remove_completed(job)
     print(label, result.status, result.packets)
+    return result
 
 
 if __name__ == "__main__":
