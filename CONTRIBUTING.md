@@ -67,6 +67,13 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
 - `SOC_DATA_POLICY=remote` hace que los casos nuevos nazcan en remoto.
 - Un proveedor nuevo declara `remote`; si no lo declara, se trata como remoto.
 
+**Inteligencia de amenazas:** cada proveedor implementa `IntelProvider` (`soc_agent/tools/intel/__init__.py`) y se consulta solo a través de `core.intel.lookup`, que aplica caché, cuota y reintentos y guarda cada petición en `intel_result`.
+- **AlienVault OTX** (`tools/intel/otx.py`): `OTX_API_KEY` es opcional, porque la API también responde sin clave.
+  - Una validación `whitelist` o un falso positivo declarado → `clean`.
+  - Uno o más pulses → `suspicious`. OTX no da veredicto y sus pulses incluyen indicadores benignos.
+  - Sin pulses → `unknown`.
+- Lo consultado sale a un servicio externo: solo IOC sintéticos o públicos en desarrollo. Las salvaguardas que impiden consultar IP privadas o dominios internos llegan con H3-06.
+
 **Límites por investigación:** `SOC_MAX_TOOL_CALLS` (30 por defecto) y `SOC_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.
 - Las llamadas a herramientas rechazadas también cuentan.
 - Al agotarse un límite, la llamada no se hace y el caso pasa a `ESPERANDO_ANALISTA` con el motivo, si está planificando o recolectando.
