@@ -37,15 +37,15 @@ momento y el arnés lo liberó al recibir el resultado.
 Ejecuta desde la raíz del repositorio con Docker Compose. El archivo adicional despublica PostgreSQL y convierte la red del proyecto en una red interna. El ejecutor de TShark conserva su red desactivada y sus límites de producción. El proyecto de Compose, sus volúmenes y sus contraseñas son desechables.
 
 ```powershell
-$project = 'soc-h511-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$project = 'vigil-h511-' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $repo = (Get-Location).Path
 $settings = New-TemporaryFile
 @(
-    'POSTGRES_DB=soc_h511'
-    'POSTGRES_USER=soc_owner'
+    'POSTGRES_DB=vigil_h511'
+    'POSTGRES_USER=vigil_owner'
     ('POSTGRES_PASSWORD=' + [guid]::NewGuid().ToString('N'))
-    ('SOC_APP_PASSWORD=' + [guid]::NewGuid().ToString('N'))
-    'SOC_INTEL_PROVIDERS='
+    ('VIGIL_APP_PASSWORD=' + [guid]::NewGuid().ToString('N'))
+    'VIGIL_INTEL_PROVIDERS='
     'OPENROUTER_API_KEY='
 ) | Set-Content -LiteralPath $settings.FullName -Encoding ascii
 $bench = @('compose', '-p', $project, '--env-file', $settings.FullName,

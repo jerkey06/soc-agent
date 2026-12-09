@@ -10,8 +10,8 @@ import yaml
 from sqlalchemy.exc import SQLAlchemyError
 
 from evals.harness import Scenario, run_trial
-from soc_agent.app.workspace import Workspace, required_env
-from soc_agent.llm import provider_from_env
+from vigil_investigate.app.workspace import Workspace, required_env
+from vigil_investigate.llm import provider_from_env
 
 
 def main() -> int:
@@ -42,7 +42,7 @@ def main() -> int:
         ]
         if not scenarios:
             raise ValueError("No se encontraron escenarios")
-        database_url = required_env("SOC_DATABASE_URL")
+        database_url = required_env("VIGIL_DATABASE_URL")
         provider = (
             provider_from_env(args.model, max_tokens=args.max_output_tokens, temperature=0)
             if args.live

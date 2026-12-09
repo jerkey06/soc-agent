@@ -10,17 +10,17 @@ import sqlalchemy as sa
 from docx import Document
 from typer.testing import CliRunner
 
-from soc_agent.app import cases, investigations, reports, timeline, workspace
-from soc_agent.cli import main as cli_main
-from soc_agent.cli.main import app
-from soc_agent.core import states
-from soc_agent.core.events import query_events
-from soc_agent.core.ingest import ingest
-from soc_agent.domain.models import Investigation
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import evidence, investigation, ledger_entry
-from soc_agent.tools.logs.query import QueryIn
+from vigil_investigate.app import cases, investigations, reports, timeline, workspace
+from vigil_investigate.cli import main as cli_main
+from vigil_investigate.cli.main import app
+from vigil_investigate.core import states
+from vigil_investigate.core.events import query_events
+from vigil_investigate.core.ingest import ingest
+from vigil_investigate.domain.models import Investigation
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import evidence, investigation, ledger_entry
+from vigil_investigate.tools.logs.query import QueryIn
 
 runner = CliRunner()
 PCAP = b"\xd4\xc3\xb2\xa1\x02\x00\x04\x00" + b"\x00" * 16
@@ -64,10 +64,10 @@ def test_help_shows_the_product_identity():
 
 
 def test_session_without_config_exits_2(monkeypatch):
-    monkeypatch.delenv("SOC_DATABASE_URL", raising=False)
+    monkeypatch.delenv("VIGIL_DATABASE_URL", raising=False)
     res = runner.invoke(app, [])
     assert res.exit_code == 2
-    assert "SOC_DATABASE_URL" in res.output
+    assert "VIGIL_DATABASE_URL" in res.output
 
 
 def test_session_commands_without_case(monkeypatch, tmp_path):
@@ -116,7 +116,7 @@ def test_exit_criterion_session_creates_case_and_verifies(conn, monkeypatch, tmp
     _use(monkeypatch, FakeWorkspace(conn, store))
     sample = tmp_path / "captura.pcap"
     sample.write_bytes(PCAP)
-    monkeypatch.setenv("SOC_ANALYST", "ana")
+    monkeypatch.setenv("VIGIL_ANALYST", "ana")
 
     res = _session(["/nuevo", f"/adjuntar {sample}", "/estado", "/verificar", "/salir"])
     assert res.exit_code == 0, res.output
@@ -236,7 +236,7 @@ def test_timeline_rejects_invalid_cursor_before_query():
 
 
 def test_playbooks_list_does_not_require_database(monkeypatch):
-    monkeypatch.delenv("SOC_DATABASE_URL", raising=False)
+    monkeypatch.delenv("VIGIL_DATABASE_URL", raising=False)
     result = runner.invoke(app, ["playbooks", "list", "--json"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout) == [
@@ -262,9 +262,9 @@ def test_investigate_and_report_on_authentication_alert(
 ):
     store = ArtifactStore(tmp_path / "store")
     _use(monkeypatch, FakeWorkspace(conn, store))
-    conn.execute(sa.text("SET LOCAL ROLE soc_app"))
-    monkeypatch.setenv("SOC_DATA_POLICY", "remote")
-    monkeypatch.setenv("SOC_ANALYST", "ana")
+    conn.execute(sa.text("SET LOCAL ROLE vigil_app"))
+    monkeypatch.setenv("VIGIL_DATA_POLICY", "remote")
+    monkeypatch.setenv("VIGIL_ANALYST", "ana")
     alert_path = tmp_path / "alert.json"
     alert_path.write_text(
         json.dumps(

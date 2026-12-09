@@ -2,7 +2,7 @@
 
 import pytest
 
-from soc_agent.reporting.defang import defang, defang_fragments
+from vigil_investigate.reporting.defang import defang, defang_fragments
 
 
 @pytest.mark.parametrize(

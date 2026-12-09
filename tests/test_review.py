@@ -1,4 +1,4 @@
-"""Revisión humana de un caso analizado: soc review (H5-05), con datos sintéticos."""
+"""Revisión humana de un caso analizado: vigil review (H5-05), con datos sintéticos."""
 
 import json
 from contextlib import contextmanager
@@ -12,15 +12,15 @@ from pydantic import ValidationError
 from pypdf import PdfReader
 from typer.testing import CliRunner
 
-from soc_agent.app import investigations, reports, review, workspace
-from soc_agent.cli import main as cli_main
-from soc_agent.cli.main import app
-from soc_agent.core import states
-from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger, signing
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.reporting.validation import ReportValidationError
-from soc_agent.storage.tables import alert, evidence, human_action, investigation
+from vigil_investigate.app import investigations, reports, review, workspace
+from vigil_investigate.cli import main as cli_main
+from vigil_investigate.cli.main import app
+from vigil_investigate.core import states
+from vigil_investigate.domain.models import InvestigationState as S
+from vigil_investigate.evidence import ledger, signing
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.reporting.validation import ReportValidationError
+from vigil_investigate.storage.tables import alert, evidence, human_action, investigation
 
 runner = CliRunner()
 
@@ -30,7 +30,7 @@ def _signing_key(tmp_path_factory, monkeypatch):
     """Aprobar firma la versión final (H5-06): cada prueba tiene su clave."""
     key = tmp_path_factory.mktemp("clave") / "firma.pem"
     signing.generate(key)
-    monkeypatch.setenv("SOC_SIGNING_KEY", str(key))
+    monkeypatch.setenv("VIGIL_SIGNING_KEY", str(key))
 
 
 # --- Sin base de datos ---
@@ -188,7 +188,7 @@ def test_cli_corrects_and_approves(conn, tmp_path, monkeypatch):
     ws = _Workspace(conn, ArtifactStore(tmp_path / "store"))
     monkeypatch.setattr(workspace.Workspace, "from_env", classmethod(lambda cls: ws))
     monkeypatch.setattr(cli_main.console, "width", 200)
-    monkeypatch.setenv("SOC_ANALYST", "marta")
+    monkeypatch.setenv("VIGIL_ANALYST", "marta")
 
     shown = runner.invoke(app, ["review", case_id])
     assert shown.exit_code == 0, shown.output

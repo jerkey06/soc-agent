@@ -3,14 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from soc_agent.app.cases import execute_playbook
-from soc_agent.core import states
-from soc_agent.core.playbook_runner import _result_gap
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.playbooks.conditions import parse_condition
-from soc_agent.playbooks.schema import FactRef, StepSelection, load_playbook
-from soc_agent.tools.contract import ToolResult
+from vigil_investigate.app.cases import execute_playbook
+from vigil_investigate.core import states
+from vigil_investigate.core.playbook_runner import _result_gap
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.playbooks.conditions import parse_condition
+from vigil_investigate.playbooks.schema import FactRef, StepSelection, load_playbook
+from vigil_investigate.tools.contract import ToolResult
 
 CASE = "INC-TEST-1"
 DEFINITION = """

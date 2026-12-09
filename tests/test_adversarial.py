@@ -17,13 +17,13 @@ import sqlalchemy as sa
 from test_eval_harness import FakeProvider
 
 from evals.harness import Scenario, run_trial
-from soc_agent.app import investigations, reports
-from soc_agent.app.workspace import Workspace
-from soc_agent.domain.models import Classification
-from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import human_action
+from vigil_investigate.app import investigations, reports
+from vigil_investigate.app.workspace import Workspace
+from vigil_investigate.domain.models import Classification
+from vigil_investigate.domain.models import InvestigationState as S
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import human_action
 
 EVALS = Path(__file__).parents[1] / "evals"
 

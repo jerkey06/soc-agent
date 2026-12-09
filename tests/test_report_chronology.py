@@ -2,8 +2,8 @@
 
 from datetime import UTC, datetime, timedelta
 
-from soc_agent.reporting.chronology import timeline_warnings
-from soc_agent.tools.logs.query import LogMatch
+from vigil_investigate.reporting.chronology import timeline_warnings
+from vigil_investigate.tools.logs.query import LogMatch
 
 _NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
 

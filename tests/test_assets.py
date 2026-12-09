@@ -6,12 +6,12 @@ import pytest
 from test_review import _analyzed, _Workspace
 from typer.testing import CliRunner
 
-from soc_agent.app import assets, reports, review, workspace
-from soc_agent.cli import main as cli_main
-from soc_agent.cli.main import app
-from soc_agent.domain.models import Severity
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
+from vigil_investigate.app import assets, reports, review, workspace
+from vigil_investigate.cli import main as cli_main
+from vigil_investigate.cli.main import app
+from vigil_investigate.domain.models import Severity
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
 
 runner = CliRunner()
 

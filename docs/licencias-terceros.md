@@ -68,7 +68,7 @@ como cualquier imagen basada en Debian.
 ## 4. Reglas de SigmaHQ (DRL 1.1)
 
 - **Qué incluye el paquete:** siete reglas en
-  [`soc_agent/tools/sigma/rules/`](../soc_agent/tools/sigma/rules/). Cada una conserva su `id`,
+  [`vigil_investigate/tools/sigma/rules/`](../vigil_investigate/tools/sigma/rules/). Cada una conserva su `id`,
   su `author` y su `license`. El texto de la licencia está en `LICENSE-DRL-1.1.md`.
 - **Atribución a los autores:** la DRL 1.1 exige mencionarlos en cada coincidencia que se muestre.
   `sigma.evaluate` devuelve el autor, el enlace a la regla y la licencia con cada coincidencia, y
@@ -82,7 +82,7 @@ como cualquier imagen basada en Debian.
 ## 5. MITRE ATT&CK
 
 - **Qué incluye el repositorio:** ningún bundle de ATT&CK. Cada usuario descarga el bundle STIX
-  oficial y lo carga con `soc attack load`; el catálogo queda en su base.
+  oficial y lo carga con `vigil attack load`; el catálogo queda en su base.
 - **Qué publican los informes:** los ID, los nombres de técnicas y tácticas, y la versión de
   ATT&CK usada.
 - **Condiciones de uso de MITRE:** permiten usar, reproducir y distribuir ATT&CK con el aviso de

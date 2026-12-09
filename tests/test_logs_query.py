@@ -6,13 +6,13 @@ import pytest
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from soc_agent.app.cases import run_tool
-from soc_agent.core.events import store_events
-from soc_agent.domain.events import Event
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import artifact, evidence, investigation
-from soc_agent.tools.logs.query import QueryIn
+from vigil_investigate.app.cases import run_tool
+from vigil_investigate.core.events import store_events
+from vigil_investigate.domain.events import Event
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import artifact, evidence, investigation
+from vigil_investigate.tools.logs.query import QueryIn
 
 CASE = "INC-TEST-1"
 OTHER = "INC-TEST-2"

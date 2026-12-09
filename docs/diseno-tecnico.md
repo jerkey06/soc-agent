@@ -41,7 +41,7 @@ La arquitectura separa quién decide (núcleo), quién calcula (herramientas) y 
 El LLM nunca accede a archivos, base de datos ni red: solo propone llamadas que el núcleo valida y ejecuta.
 
 ```text
-soc_agent/
+vigil_investigate/
   cli/            comandos y vistas Rich
   api/            routers FastAPI
   app/            casos de uso (investigar, revisar, reportar)
@@ -189,16 +189,16 @@ necesarios para asignar severidad.
 
 ### 5.7 Playbooks, telemetría, activos y línea de tiempo
 
-El playbook [brute-force v1](../soc_agent/playbooks/brute-force.yaml) investiga alertas de
+El playbook [brute-force v1](../vigil_investigate/playbooks/brute-force.yaml) investiga alertas de
 autenticación con los eventos normalizados del caso. Usa la cuenta, el equipo, la IP de
 origen y una ventana provista por quien abre la investigación. Con cinco fallos busca un
 inicio de sesión exitoso posterior al quinto fallo dentro de la misma ventana. La coincidencia
 o la criticidad alta o crítica del activo generan una recomendación de escalamiento para revisión humana.
 
-[suspicious-powershell v1](../soc_agent/playbooks/suspicious-powershell.yaml) comprueba la
+[suspicious-powershell v1](../vigil_investigate/playbooks/suspicious-powershell.yaml) comprueba la
 creación de procesos de Sysmon en el equipo y la ventana, lee los bloques de script 4104 y
 evalúa las reglas Sigma curadas sobre los eventos del caso. [malware-hash
-v1](../soc_agent/playbooks/malware-hash.yaml) busca ejecuciones del hash de la alerta en el
+v1](../vigil_investigate/playbooks/malware-hash.yaml) busca ejecuciones del hash de la alerta en el
 equipo. La aplicación le aporta la reputación del hash (`intel.lookup`) como dato calculado,
 que la alerta no puede fijar. La presencia del IOC en los eventos del caso cuenta como
 evidencia local para la agregación de §5.4.
@@ -238,7 +238,7 @@ El caso es la raíz; todo lo demás cuelga de él y las conclusiones apuntan a e
 - Cada entrada calcula `hash = SHA-256(hash_anterior || JSON canónico de la entrada)`.
 - El rol de base de datos de la aplicación solo tiene `INSERT` y `SELECT` sobre el ledger. Las correcciones son entradas nuevas.
 - Al aprobar un reporte se firma el último hash con una clave Ed25519 guardada fuera de la base. La cadena sola no basta: un administrador podría recalcularla.
-- `soc verify <caso>` recalcula la cadena, los hashes de archivos y la firma.
+- `vigil verify <caso>` recalcula la cadena, los hashes de archivos y la firma.
 - Los originales se guardan por SHA-256 en modo de solo lectura.
 
 **Reproducibilidad:** se pueden repetir las consultas locales con la misma versión de herramienta. Las respuestas externas y del LLM no son repetibles, así que se conservan tal como llegaron.
@@ -266,7 +266,7 @@ incluye siempre las 15 secciones y la opción `language` en español o inglés.
 Los textos generados por la aplicación siguen ese idioma. Las citas y los registros
 originales se conservan tal como están. Los campos sin datos quedan en `null`
 o vacíos. La línea de tiempo incluye una página de hasta 100 eventos y, cuando hay
-más, un cursor para continuar en `soc timeline`.
+más, un cursor para continuar en `vigil timeline`.
 
 La exportación valida el borrador antes de serializarlo. Para revisar un borrador
 editado, la aplicación reconstruye la referencia desde los registros vigentes del
@@ -280,15 +280,15 @@ La CLI es la interfaz principal y la API expone los mismos casos de uso.
 
 | CLI | API (`/api/v1`) | Función |
 | --- | --- | --- |
-| `soc` | `POST /cases/{id}/messages` | Sesión interactiva |
-| `soc investigate alert.json` | `POST /cases` | Crear e investigar |
-| `soc analyze capture.pcap` | `POST /cases/{id}/artifacts` | Analizar archivo |
-| `soc reputation <ioc>` | `POST /intel/lookup` | Consultar IOC |
-| `soc cases` | `GET /cases` | Historial |
-| `soc review INC-00142` | `POST /cases/{id}/reviews` | Aprobar o corregir |
-| `soc report INC-00142` | `POST /cases/{id}/reports` | Generar reporte |
-| `soc verify INC-00142` | `GET /cases/{id}/integrity` | Verificar el ledger |
-| `soc playbooks list` | `GET /playbooks` | Listar playbooks |
+| `vigil` | `POST /cases/{id}/messages` | Sesión interactiva |
+| `vigil investigate alert.json` | `POST /cases` | Crear e investigar |
+| `vigil analyze capture.pcap` | `POST /cases/{id}/artifacts` | Analizar archivo |
+| `vigil reputation <ioc>` | `POST /intel/lookup` | Consultar IOC |
+| `vigil cases` | `GET /cases` | Historial |
+| `vigil review INC-00142` | `POST /cases/{id}/reviews` | Aprobar o corregir |
+| `vigil report INC-00142` | `POST /cases/{id}/reports` | Generar reporte |
+| `vigil verify INC-00142` | `GET /cases/{id}/integrity` | Verificar el ledger |
+| `vigil playbooks list` | `GET /playbooks` | Listar playbooks |
 
 `review` y `verify` son comandos nuevos respecto al PRD. La CLI muestra cada herramienta ejecutada, su estado y las evidencias creadas, y ofrece `--json` para automatización. En el MVP la API escucha solo en `localhost` y exige un token.
 

@@ -6,9 +6,9 @@ import keyring.errors
 import pytest
 from typer.testing import CliRunner
 
-from soc_agent.app import keychain
-from soc_agent.app.config import SECRETS
-from soc_agent.cli.main import app
+from vigil_investigate.app import keychain
+from vigil_investigate.app.config import SECRETS
+from vigil_investigate.cli.main import app
 
 KEY = "OPENROUTER_API_KEY"
 
@@ -16,7 +16,7 @@ KEY = "OPENROUTER_API_KEY"
 @pytest.fixture
 def env(tmp_path):
     """Entorno sin secretos, con config.toml (y secrets.toml) en tmp_path."""
-    return {"SOC_CONFIG_FILE": str(tmp_path / "config.toml")}
+    return {"VIGIL_CONFIG_FILE": str(tmp_path / "config.toml")}
 
 
 @pytest.fixture
@@ -72,7 +72,7 @@ def test_file_readable_by_others_is_refused(env, tmp_path):
 
 @pytest.mark.parametrize(
     ("text", "message"),
-    [('SOC_FOO = "x"\n', "no es un secreto conocido"), (f"{KEY} = 1\n", "debe ser texto")],
+    [('VIGIL_FOO = "x"\n', "no es un secreto conocido"), (f"{KEY} = 1\n", "debe ser texto")],
 )
 def test_invalid_file_is_rejected(env, tmp_path, text, message):
     path = tmp_path / "secrets.toml"
@@ -85,7 +85,7 @@ def test_invalid_file_is_rejected(env, tmp_path, text, message):
 
 def test_unknown_or_empty_secret_is_rejected(env):
     with pytest.raises(ValueError, match="no es un secreto conocido"):
-        keychain.store("SOC_ANALYST", "ana", env)
+        keychain.store("VIGIL_ANALYST", "ana", env)
     with pytest.raises(ValueError, match="vacío"):
         keychain.store(KEY, "", env)
 
@@ -122,6 +122,49 @@ def test_cli_stores_lists_and_deletes_without_showing_the_value(memory_keyring, 
 
 
 def test_cli_rejects_unknown_secret_before_asking():
-    res = CliRunner().invoke(app, ["secret", "set", "SOC_ANALYST"])
+    res = CliRunner().invoke(app, ["secret", "set", "VIGIL_ANALYST"])
     assert res.exit_code == 2
     assert "no es un secreto conocido" in " ".join(res.output.split())
+
+
+def test_legacy_keyring_is_read_and_new_storage_wins(env, memory_keyring):
+    memory_keyring.set_password("soc-agent", "SOC_API_TOKEN", "anterior")
+    assert keychain.load(env) == {"VIGIL_API_TOKEN": "llavero (anterior)"}
+    assert env.pop("VIGIL_API_TOKEN") == "anterior"
+
+    assert keychain.store("SOC_API_TOKEN", "nuevo", env) == keychain.KEYRING
+    assert keychain.load(env) == {"VIGIL_API_TOKEN": keychain.KEYRING}
+    assert env.pop("VIGIL_API_TOKEN") == "nuevo"
+    assert keychain.remove("VIGIL_API_TOKEN", env) == [keychain.KEYRING]
+    assert keychain.load(env) == {}
+
+
+def test_legacy_secret_file_is_read_without_rewriting_it(tmp_path, no_keyring, monkeypatch):
+    monkeypatch.setattr(keychain.sys, "platform", "linux")
+    old = tmp_path / "soc-agent" / "secrets.toml"
+    old.parent.mkdir()
+    old.write_text('SOC_API_TOKEN = "anterior"\n', encoding="utf-8")
+    if os.name != "nt":
+        old.chmod(0o600)
+    else:
+        # La comprobación POSIX se prueba por separado.
+        monkeypatch.setattr(keychain.sys, "platform", "win32")
+    env = {"XDG_CONFIG_HOME": str(tmp_path), "APPDATA": str(tmp_path)}
+    before = old.read_bytes()
+    assert keychain.load(env) == {"VIGIL_API_TOKEN": "archivo (anterior)"}
+    assert env["VIGIL_API_TOKEN"] == "anterior"
+    assert old.read_bytes() == before
+    assert not keychain.secrets_path(env).exists()
+
+
+def test_deleting_one_legacy_secret_preserves_the_other_names(tmp_path, no_keyring):
+    env = {"SOC_CONFIG_FILE": str(tmp_path / "config.toml")}
+    old = tmp_path / "secrets.toml"
+    old.write_text(
+        'SOC_API_TOKEN = "anterior"\nSOC_DATABASE_URL = "postgresql://localhost/vigil"\n',
+        encoding="utf-8",
+    )
+    if os.name != "nt":
+        old.chmod(0o600)
+    assert keychain.remove("VIGIL_API_TOKEN", env) == [keychain.FILE]
+    assert old.read_text(encoding="utf-8") == 'SOC_DATABASE_URL = "postgresql://localhost/vigil"\n'

@@ -1,7 +1,7 @@
 """Regresiones de las heurísticas sobre los campos normalizados de TShark."""
 
-from soc_agent.pcap.fields import FieldCollector
-from soc_agent.pcap.models import CaptureAnalysis
+from vigil_investigate.pcap.fields import FieldCollector
+from vigil_investigate.pcap.models import CaptureAnalysis
 
 _SRC = "10.0.0.10"
 _DST = "198.51.100.20"
@@ -70,7 +70,7 @@ def test_existing_results_without_findings_still_load():
 
 
 def test_volume_sums_only_outbound_frames_for_the_same_pair(monkeypatch):
-    monkeypatch.setattr("soc_agent.pcap.heuristics._MIN_EGRESS_BYTES", 200)
+    monkeypatch.setattr("vigil_investigate.pcap.heuristics._MIN_EGRESS_BYTES", 200)
     collector = FieldCollector()
 
     def packet(number, source, destination, length):

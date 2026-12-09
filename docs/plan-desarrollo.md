@@ -49,7 +49,7 @@ H0 Decisiones ──► H1 Base ──► H2 Primer caso completo ──► H3 E
 
 | Hito | Objetivo | Criterio de salida | Escenarios que pasan |
 | --- | --- | --- | --- |
-| H1 Base | Esqueleto, datos, ledger, contrato de herramientas, un LLM | Una herramienta deja evidencia verificable con `soc verify` | — |
+| H1 Base | Esqueleto, datos, ledger, contrato de herramientas, un LLM | Una herramienta deja evidencia verificable con `vigil verify` | — |
 | H2 Primer caso completo | Logs, playbook de fuerza bruta, validador, reporte JSON, evals | Fuerza bruta de punta a punta pasa los umbrales | 1 |
 | H3 Enriquecimiento | IOC, inteligencia, ATT&CK, PowerShell, malware por hash | Tres escenarios pasan los umbrales | 3 |
 | H4 Red y correo | PCAP en sandbox, `.eml`, phishing y conexión sospechosa | Cinco escenarios pasan los umbrales | 5 |
@@ -71,19 +71,19 @@ Tamaño relativo de tareas: **S** (≤ 2 días), **M** (3–5 días), **L** (1�
 | H1-04 | Modelos de dominio Pydantic y migraciones Alembic para `investigation`, `alert`, `artifact`, `tool_run`, `evidence`, `ledger_entry`, `human_action` | M | H1-03 |
 | H1-05 | Almacén de artefactos por SHA-256 en solo lectura | S | H1-04 |
 | H1-06 | Ledger encadenado: `hash = SHA-256(hash_anterior ‖ JSON canónico)`; rol de BD con solo `INSERT`/`SELECT` sobre el ledger | M | H1-04 |
-| H1-07 | `soc verify <caso>`: recalcula la cadena y los hashes de archivos (la firma Ed25519 llega en H5) | S | H1-06 |
+| H1-07 | `vigil verify <caso>`: recalcula la cadena y los hashes de archivos (la firma Ed25519 llega en H5) | S | H1-06 |
 | H1-08 | Contrato `ToolSpec`/`ToolResult`, registro de herramientas con permisos aplicados en código, timeouts y resumen acotado al LLM | M | H1-04 |
 | H1-09 | Primera herramienta: `artifact.describe` (hash, tipo, tamaño) para probar el contrato | S | H1-08 |
 | H1-10 | Máquina de estados persistida (`RECIBIDA` … `CERRADA`/`ESCALADA`) con pausa y reanudación | M | H1-04 |
 | H1-11 | `LLMProvider.complete(messages, tools, response_schema)`, un adaptador real y un proveedor grabado para pruebas; registro por llamada de modelo, versión de prompt, tokens y costo | M | Q2, H1-08 |
 | H1-12 | Límites por investigación: 30 llamadas a herramientas y presupuesto de tokens; al agotarse, el caso queda `Inconclusive` o `ESPERANDO_ANALISTA` | S | H1-10, H1-11 |
 | H1-13 | Política de datos por caso (`solo local` / `remoto`) aplicada antes de cada llamada al LLM | S | H1-11 |
-| H1-14 | CLI Typer + Rich: `soc` (sesión interactiva), `soc cases`, `soc verify`, salida `--json`; muestra cada herramienta ejecutada, estado y evidencias creadas | M | H1-07, H1-10 |
+| H1-14 | CLI Typer + Rich: `vigil` (sesión interactiva), `vigil cases`, `vigil verify`, salida `--json`; muestra cada herramienta ejecutada, estado y evidencias creadas | M | H1-07, H1-10 |
 | H1-15 | Logs técnicos estructurados con `case_id` y `tool_run_id`, filtro de redacción de secretos | S | H1-01 |
 
-**Pruebas:** unitarias del ledger (manipular una entrada debe romper `soc verify`), del registro de herramientas (una herramienta no registrada no se puede invocar) y de la máquina de estados; integración con PostgreSQL.
+**Pruebas:** unitarias del ledger (manipular una entrada debe romper `vigil verify`), del registro de herramientas (una herramienta no registrada no se puede invocar) y de la máquina de estados; integración con PostgreSQL.
 
-**Criterio de salida:** `soc` crea un caso, ejecuta `artifact.describe` sobre un archivo, la evidencia queda en el ledger y `soc verify` la valida; si se altera la fila o el archivo, `soc verify` falla.
+**Criterio de salida:** `vigil` crea un caso, ejecuta `artifact.describe` sobre un archivo, la evidencia queda en el ledger y `vigil verify` la valida; si se altera la fila o el archivo, `vigil verify` falla.
 
 ### H2 — Primer caso completo (fuerza bruta)
 
@@ -103,7 +103,7 @@ Tamaño relativo de tareas: **S** (≤ 2 días), **M** (3–5 días), **L** (1�
 | H2-10 | Línea de tiempo básica: orden por `time_utc`, conserva el original | S | H2-01 |
 | H2-11 | Modelo `IncidentReport` con las 15 secciones del PRD, exportación JSON con `schema_version` | M | H2-09 |
 | H2-12 | Validaciones de reporte que bloquean: campos obligatorios, evidencias referenciadas, cifras/IOC/fechas coinciden, limitaciones declaradas | M | H2-11 |
-| H2-13 | `soc investigate alert.json` y `soc report <caso> --format json`; `soc playbooks list` | S | H2-06, H2-11 |
+| H2-13 | `vigil investigate alert.json` y `vigil report <caso> --format json`; `vigil playbooks list` | S | H2-06, H2-11 |
 | H2-14 | Arnés de evaluación: `evals/<nombre>/` con entradas y `expected.yaml` (clasificación, evidencias obligatorias, técnicas aceptables, escalamiento), puntuadores, varias repeticiones con LLM real | L | H2-13 |
 | H2-15 | Escenarios de fuerza bruta: malicioso, benigno, inconcluso, y una variante con prompt injection en los logs | M | H2-14 |
 
@@ -121,7 +121,7 @@ Tamaño relativo de tareas: **S** (≤ 2 días), **M** (3–5 días), **L** (1�
 | H3-04 | Conector VirusTotal opcional, desactivado por defecto, con clave propia del usuario y aviso de términos en la documentación | S | H3-02 |
 | H3-05 | Agregación de veredictos (corroborado, sospechoso, sin detecciones, desconocido, no verificado) con discrepancias por proveedor | S | H3-03 |
 | H3-06 | Salvaguardas de salida: IP privadas y dominios internos nunca se consultan; solo hashes, nunca archivos; `intel.lookup` recibe IDs de IOC; URLs con parámetros piden aprobación | S | H3-02 |
-| H3-07 | `soc reputation <ioc>` | S | H3-05 |
+| H3-07 | `vigil reputation <ioc>` | S | H3-05 |
 | H3-08 | Carga del dataset STIX de ATT&CK con versión fijada por caso; `technique_mapping` con estados `propuesta` / `respaldada` / `confirmada por analista`; rechazo de ID inexistentes u obsoletos | M | H1-04 |
 | H3-09 | Uso de Detection Strategies y Analytics para sugerir telemetría faltante | S | H3-08, H2-07 |
 | H3-10 | Parser Sysmon y eventos de PowerShell (4104) | M | H2-01 |
@@ -139,7 +139,7 @@ Tamaño relativo de tareas: **S** (≤ 2 días), **M** (3–5 días), **L** (1�
 | H4-01 | Ejecutor de TShark en contenedor sin red, con límites de CPU, memoria y tiempo, alimentado por cola de trabajos y volumen de solo lectura, sin acceso al socket de Docker | L | H1-03 |
 | H4-02 | Extracción PCAP/PCAPNG: conversaciones, DNS, HTTP visible, metadatos TLS (SNI, versión, certificado observable), puertos; puntero al número de paquete | M | H4-01 |
 | H4-03 | Heurísticas: beaconing por periodicidad, DNS anómalo, puertos inusuales, volumen de salida; tráfico cifrado reportado como no inspeccionado | M | H4-02 |
-| H4-04 | `soc analyze capture.pcap` | S | H4-02 |
+| H4-04 | `vigil analyze capture.pcap` | S | H4-02 |
 | H4-05 | PCAP sintéticos de prueba versionados ya generados (sin importar Scapy) | S | — |
 | H4-06 | Email Analyzer `.eml`: cabeceras, SPF/DKIM/DMARC declarados, discrepancias de remitente, URLs y hashes de adjuntos; nunca abre enlaces ni ejecuta adjuntos | M | H3-01 |
 | H4-07 | Parsers de servidores web (Common/Combined), JSON/CSV de aplicaciones y JSON exportado de Wazuh | M | H2-01 |
@@ -156,8 +156,8 @@ Tamaño relativo de tareas: **S** (≤ 2 días), **M** (3–5 días), **L** (1�
 | H5-02 | Renderizador DOCX con `docxtpl`/python-docx; plantillas importadas renderizadas con `SandboxedEnvironment` de Jinja2 | M | H2-11, Q5 |
 | H5-03 | Escapado de contenido y IOC desactivados (`hxxp`, `[.]`) en PDF y DOCX | S | H5-01, H5-02 |
 | H5-04 | Validaciones que advierten: fuente por IOC, coherencia cronológica; marca de desfases entre fuentes en la línea de tiempo | S | H2-12 |
-| H5-05 | `soc review <caso>`: aprobar, corregir o pedir más investigación; queda en `human_action` | M | H1-10 |
-| H5-06 | Versión final inmutable y firma Ed25519 del último hash al aprobar (clave fuera de la BD); `soc verify` comprueba la firma | M | H5-05, H1-07 |
+| H5-05 | `vigil review <caso>`: aprobar, corregir o pedir más investigación; queda en `human_action` | M | H1-10 |
+| H5-06 | Versión final inmutable y firma Ed25519 del último hash al aprobar (clave fuera de la BD); `vigil verify` comprueba la firma | M | H5-05, H1-07 |
 | H5-07 | Contexto de activos: importación CSV/YAML y matriz de severidad por criticidad | M | H2-09 |
 | H5-08 | Registro de correcciones del analista (regla asociada y justificación), solo consultables; no cambian políticas | S | H5-05 |
 | H5-09 | Pruebas adversariales: los ocho casos de §10.3 del PRD (logs incompletos, eventos contradictorios, IOC falsos, archivos malformados, fuentes caídas, inyección, timestamps inconsistentes, consultas sin resultados) | L | H4-09 |

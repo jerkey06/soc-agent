@@ -7,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from test_review import _Workspace
 
-from soc_agent.api import server
-from soc_agent.evidence import signing
-from soc_agent.evidence.store import ArtifactStore
+from vigil_investigate.api import server
+from vigil_investigate.evidence import signing
+from vigil_investigate.evidence.store import ArtifactStore
 
 TOKEN = secrets.token_urlsafe(32)
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -28,8 +28,8 @@ LOG = "".join(
 
 @pytest.fixture
 def client(conn, tmp_path, monkeypatch):
-    monkeypatch.setenv("SOC_ANALYST", "marta")
-    for name in ("SOC_SIGNING_KEY", "SOC_SIGNING_PUBLIC_KEY"):
+    monkeypatch.setenv("VIGIL_ANALYST", "marta")
+    for name in ("VIGIL_SIGNING_KEY", "VIGIL_SIGNING_PUBLIC_KEY"):
         monkeypatch.delenv(name, raising=False)
     app = server.create_app(_Workspace(conn, ArtifactStore(tmp_path / "s")), TOKEN)
     return TestClient(app, base_url="http://127.0.0.1")
@@ -84,11 +84,11 @@ def test_investigate_review_sign_and_verify(client, tmp_path, monkeypatch):
     no_reason = client.post(url, json={"classification": "true_positive"}, headers=AUTH)
     assert no_reason.status_code == 422
     no_key = client.post(url, json={"decision": "escalate", "reason": "Acceso"}, headers=AUTH)
-    assert no_key.status_code == 422 and "SOC_SIGNING_KEY" in no_key.json()["detail"]
+    assert no_key.status_code == 422 and "VIGIL_SIGNING_KEY" in no_key.json()["detail"]
 
     key = tmp_path / "firma.pem"
     signing.generate(key)
-    monkeypatch.setenv("SOC_SIGNING_KEY", str(key))
+    monkeypatch.setenv("VIGIL_SIGNING_KEY", str(key))
     body = {
         "classification": "true_positive",
         "reason": "Acceso no autorizado",
@@ -131,11 +131,11 @@ def test_alert_upload_has_a_size_limit(client, monkeypatch):
 def test_cli_refuses_other_hosts_and_missing_token(monkeypatch):
     from typer.testing import CliRunner
 
-    from soc_agent.cli.main import app
+    from vigil_investigate.cli.main import app
 
     runner = CliRunner()
     result = runner.invoke(app, ["api", "--host", "0.0.0.0"])
     assert result.exit_code == 2 and "loopback" in result.output
-    monkeypatch.delenv("SOC_API_TOKEN", raising=False)
+    monkeypatch.delenv("VIGIL_API_TOKEN", raising=False)
     result = runner.invoke(app, ["api"])
-    assert result.exit_code == 2 and "SOC_API_TOKEN" in result.output
+    assert result.exit_code == 2 and "VIGIL_API_TOKEN" in result.output

@@ -9,7 +9,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from report_samples import DISPLAY_IOCS, DISPLAY_TEXT, NARRATIVE_IOCS, sample_report
 
-from soc_agent.reporting.docx import render_docx
+from vigil_investigate.reporting.docx import render_docx
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 
-from soc_agent.storage.tables import metadata
+from vigil_investigate.storage.tables import metadata
 
 PYPROJECT = Path(__file__).parents[1] / "pyproject.toml"
 
@@ -16,7 +16,7 @@ def _config(buffer=None) -> Config:
 
 
 def test_offline_sql_creates_every_table(monkeypatch):
-    monkeypatch.setenv("SOC_DATABASE_URL", "postgresql+psycopg://u:p@localhost/db")
+    monkeypatch.setenv("VIGIL_DATABASE_URL", "postgresql+psycopg://u:p@localhost/db")
     out = io.StringIO()
     command.upgrade(_config(out), "head", sql=True)
     sql = out.getvalue()
@@ -26,7 +26,7 @@ def test_offline_sql_creates_every_table(monkeypatch):
     assert "CONSTRAINT ck_investigation_investigation_state" in sql
 
 
-@pytest.mark.skipif(not os.environ.get("SOC_DATABASE_URL"), reason="requiere PostgreSQL")
+@pytest.mark.skipif(not os.environ.get("VIGIL_DATABASE_URL"), reason="requiere PostgreSQL")
 def test_migrations_match_tables_and_round_trip():
     cfg = _config()
     command.upgrade(cfg, "head")

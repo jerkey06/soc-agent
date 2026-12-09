@@ -5,18 +5,18 @@ import json
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.app import attack as attack_app
-from soc_agent.app.cases import add_artifact, run_tool
-from soc_agent.app.reports import build_incident_report, validate_incident_report
-from soc_agent.core import attack, states
-from soc_agent.core.ingest import ingest
-from soc_agent.domain.attack import MappingStatus
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.reporting.models import AttackMapping
-from soc_agent.reporting.validation import ReportValidationError
-from soc_agent.storage.tables import investigation
-from soc_agent.tools.mitre.catalog import parse_bundle
+from vigil_investigate.app import attack as attack_app
+from vigil_investigate.app.cases import add_artifact, run_tool
+from vigil_investigate.app.reports import build_incident_report, validate_incident_report
+from vigil_investigate.core import attack, states
+from vigil_investigate.core.ingest import ingest
+from vigil_investigate.domain.attack import MappingStatus
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.reporting.models import AttackMapping
+from vigil_investigate.reporting.validation import ReportValidationError
+from vigil_investigate.storage.tables import investigation
+from vigil_investigate.tools.mitre.catalog import parse_bundle
 
 CASE_ID = "INC-TEST-1"
 
@@ -177,7 +177,7 @@ def test_load_is_idempotent_and_never_replaces(conn, tmp_path):
 
 
 def test_mapping_pins_the_version_and_rejects_bad_ids(conn, tmp_path):
-    with pytest.raises(LookupError, match="soc attack load"):
+    with pytest.raises(LookupError, match="vigil attack load"):
         attack.propose_mapping(conn, CASE_ID, "T1110", "Fuerza bruta")
     attack.load_catalog(conn, parse_bundle(bundle("19.0")))
     attack.load_catalog(conn, parse_bundle(bundle("20.1")))
@@ -274,7 +274,7 @@ def test_parse_bundle_reads_log_sources_of_current_strategies():
 
 
 def test_parser_names_in_the_coverage_table_exist():
-    from soc_agent.core.ingest import PARSERS
+    from vigil_investigate.core.ingest import PARSERS
 
     assert set(attack.PARSER_COMPONENTS) <= set(PARSERS)
 

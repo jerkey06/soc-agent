@@ -33,35 +33,35 @@ docker compose down              # añade -v para borrar los datos
 
 ### Migraciones
 
-El esquema vive en `soc_agent/storage/tables.py` y las migraciones en `soc_agent/storage/migrations/`. Alembic lee su configuración de `pyproject.toml` y la URL de `SOC_DATABASE_URL`.
+El esquema vive en `vigil_investigate/storage/tables.py` y las migraciones en `vigil_investigate/storage/migrations/`. Alembic lee su configuración de `pyproject.toml` y la URL de `VIGIL_DATABASE_URL`.
 
 ```bash
-export SOC_DATABASE_URL=postgresql+psycopg://soc_owner:<clave>@127.0.0.1:5432/soc_agent
+export VIGIL_DATABASE_URL=postgresql+psycopg://vigil_owner:<clave>@127.0.0.1:5432/vigil_investigate
 alembic upgrade head
 alembic revision --autogenerate -m "describe el cambio"   # tras cambiar tables.py
 alembic check                    # falla si tables.py y las migraciones no coinciden
 ```
 
-Con `SOC_DATABASE_URL` definida, `pytest` también aplica, verifica y revierte las migraciones en esa base. Usa una base desechable.
+Con `VIGIL_DATABASE_URL` definida, `pytest` también aplica, verifica y revierte las migraciones en esa base. Usa una base desechable.
 
-**Rol de la aplicación.** Las migraciones corren con el dueño de las tablas. La aplicación usa un usuario miembro del rol `soc_app`, que tiene `SELECT`/`INSERT`/`UPDATE` en las tablas del caso, solo `SELECT`/`INSERT` en `ledger_entry` y ningún `DELETE`. Para crear ese usuario:
+**Rol de la aplicación.** Las migraciones corren con el dueño de las tablas. La aplicación usa un usuario miembro del rol `vigil_app`, que tiene `SELECT`/`INSERT`/`UPDATE` en las tablas del caso, solo `SELECT`/`INSERT` en `ledger_entry` y ningún `DELETE`. Para crear ese usuario:
 
 ```sql
-CREATE ROLE soc_app_user LOGIN PASSWORD '<clave>' IN ROLE soc_app;
+CREATE ROLE vigil_app_user LOGIN PASSWORD '<clave>' IN ROLE vigil_app;
 ```
 
-Toda migración que cree una tabla debe dar sus permisos a `soc_app` (ver `0002`).
+Toda migración que cree una tabla debe dar sus permisos a `vigil_app` (ver `0002`).
 
 ### Respaldo y restauración
 
 Instala los clientes `pg_dump` y `pg_restore` de la misma versión mayor que
 PostgreSQL y deja ambos en `PATH`. Ejecuta el script con las dependencias del
 proyecto y con acceso al almacén de originales, también si está en un volumen de
-Compose. Usa `SOC_DATABASE_URL` del propietario de la base y `SOC_ARTIFACT_DIR`
+Compose. Usa `VIGIL_DATABASE_URL` del propietario de la base y `VIGIL_ARTIFACT_DIR`
 del almacén del mismo despliegue.
 
 ```bash
-python scripts/backup.py backup ./respaldo-soc
+python scripts/backup.py backup ./respaldo-vigil
 ```
 
 El destino debe ser un directorio nuevo, con su carpeta superior ya creada.
@@ -74,60 +74,61 @@ claves de firma por separado.
 
 Para restaurar, usa un respaldo de confianza y provisiona una base PostgreSQL
 vacía e independiente con los roles del despliegue. En Compose, la inicialización
-de la base crea `soc_app` y `soc_app_user`. Evita arrancar la aplicación o ejecutar
-migraciones en el destino antes de restaurar. Cambia `SOC_DATABASE_URL` a la base
-vacía y `SOC_ARTIFACT_DIR` a una ruta nueva fuera del respaldo.
+de la base crea `vigil_app` y `vigil_app_user`. Para los permisos de respaldos
+históricos también provisiona `soc_app` como rol sin inicio de sesión. Evita arrancar la aplicación o ejecutar
+migraciones en el destino antes de restaurar. Cambia `VIGIL_DATABASE_URL` a la base
+vacía y `VIGIL_ARTIFACT_DIR` a una ruta nueva fuera del respaldo.
 
 ```bash
-python scripts/backup.py restore ./respaldo-soc
-soc cases
-soc verify INC-00142
+python scripts/backup.py restore ./respaldo-vigil
+vigil cases
+vigil verify INC-00142
 ```
 
 Tras restaurar, usa el usuario regular de la aplicación y el ID de un caso
-restaurado. Para verificar casos aprobados, configura `SOC_SIGNING_PUBLIC_KEY`
+restaurado. Para verificar casos aprobados, configura `VIGIL_SIGNING_PUBLIC_KEY`
 con la clave pública original. La restauración valida primero los archivos y
 ejecuta `pg_restore` en una transacción. Si se interrumpe abruptamente, comprueba
 el estado del destino y repite la prueba en una base vacía y una ruta nueva.
 
-La prueba integral se activa con `SOC_BACKUP_TEST_URL` y
-`SOC_RESTORE_TEST_URL`. Apunta a dos bases vacías y desechables, con permiso
-para migrar la primera y el rol `soc_app` provisionado en la segunda.
+La prueba integral se activa con `VIGIL_BACKUP_TEST_URL` y
+`VIGIL_RESTORE_TEST_URL`. Apunta a dos bases vacías y desechables, con permiso
+para migrar la primera y los roles `vigil_app` y `soc_app` provisionados en la segunda.
 Ejecuta `python -m pytest tests/test_backup.py` en un entorno con los clientes
 PostgreSQL.
 
 ### CLI
 
-`soc` lee su configuración del entorno: `SOC_DATABASE_URL` (usuario de `soc_app`) y `SOC_ARTIFACT_DIR` (raíz del almacén de originales).
+`vigil` lee su configuración del entorno: `VIGIL_DATABASE_URL` (usuario de `vigil_app`) y `VIGIL_ARTIFACT_DIR` (raíz del almacén de originales).
 
-**Proveedor LLM:** `SOC_LLM_PROVIDER` (por defecto `openrouter`), `SOC_LLM_MODEL` (un ID de OpenRouter, por ejemplo `openai/gpt-4o-mini`) y `OPENROUTER_API_KEY`. Para comparar modelos sin abrir un caso:
+**Proveedor LLM:** `VIGIL_LLM_PROVIDER` (por defecto `openrouter`), `VIGIL_LLM_MODEL` (un ID de OpenRouter, por ejemplo `openai/gpt-4o-mini`) y `OPENROUTER_API_KEY`. Para comparar modelos sin abrir un caso:
 
 ```bash
-soc llm "Resume en una línea: 214 fallos de acceso SSH desde 203.0.113.7" --model anthropic/claude-sonnet-4
-soc llm "…" --model google/gemini-2.5-flash --json   # tokens y costo en millonésimas de crédito
+vigil llm "Resume en una línea: 214 fallos de acceso SSH desde 203.0.113.7" --model anthropic/claude-sonnet-4
+vigil llm "…" --model google/gemini-2.5-flash --json   # tokens y costo en millonésimas de crédito
 ```
 
-**Modelo local:** `SOC_LLM_PROVIDER=local` usa un servidor con la API de chat completions de OpenAI: Ollama, llama.cpp, vLLM o LM Studio (`soc_agent/llm/local.py`).
-- `SOC_LOCAL_LLM_URL` es por defecto `http://127.0.0.1:11434/v1/chat/completions` (Ollama).
-- `SOC_LLM_MODEL` es el nombre del modelo en ese servidor, por ejemplo `llama3.1:8b`.
-- `SOC_LOCAL_LLM_API_KEY` es opcional.
+**Modelo local:** `VIGIL_LLM_PROVIDER=local` usa un servidor con la API de chat completions de OpenAI: Ollama, llama.cpp, vLLM o LM Studio (`vigil_investigate/llm/local.py`).
+- `VIGIL_LOCAL_LLM_URL` es por defecto `http://127.0.0.1:11434/v1/chat/completions` (Ollama).
+- `VIGIL_LLM_MODEL` es el nombre del modelo en ese servidor, por ejemplo `llama3.1:8b`.
+- `VIGIL_LOCAL_LLM_API_KEY` es opcional.
 - Solo cuenta como local un servidor en loopback (`localhost`, `127.0.0.0/8`, `::1`). Cualquier otro host, incluido un contenedor de Docker por nombre, se trata como remoto, y la política `local` lo bloquea.
 
-Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, cada llamada queda en el ledger como `llm_call` (`core/model_calls.py`), con modelo, versión del prompt, tokens, costo y hashes de la petición y la respuesta. Para pruebas sin red, `RecordingProvider` graba respuestas reales en un JSONL y `ReplayProvider` las repite (`soc_agent/llm/recorded.py`). Un proveedor nuevo implementa `LLMProvider.complete` (`soc_agent/llm/base.py`) y se añade en `provider_from_env`.
+Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, cada llamada queda en el ledger como `llm_call` (`core/model_calls.py`), con modelo, versión del prompt, tokens, costo y hashes de la petición y la respuesta. Para pruebas sin red, `RecordingProvider` graba respuestas reales en un JSONL y `ReplayProvider` las repite (`vigil_investigate/llm/recorded.py`). Un proveedor nuevo implementa `LLMProvider.complete` (`vigil_investigate/llm/base.py`) y se añade en `provider_from_env`.
 
 **Política de datos por caso:** `local` (por defecto), `remote_pseudonymized` o `remote`. Con `local`, `call_model` bloquea cualquier proveedor remoto (OpenRouter incluido) antes de enviar nada: registra la llamada como `blocked`, pausa el caso y lanza `PolicyViolation`.
 - Con `remote_pseudonymized`, `call_model` reemplaza por seudónimos (`USER-1`, `HOST-2`, `IP-1`…) antes de enviar a un proveedor remoto (`core/pseudonyms.py`):
   - los usuarios y equipos de los eventos y de la alerta del caso;
   - los correos;
   - las IP no públicas;
-  - los dominios internos (`SOC_INTERNAL_DOMAINS` y los sufijos de siempre).
+  - los dominios internos (`VIGIL_INTERNAL_DOMAINS` y los sufijos de siempre).
 - Con esa política, la respuesta se restaura antes de usarla y el `llm_call` del ledger anota cuántos seudónimos hubo.
 - No cubre los nombres que solo aparecen en texto libre, ni las IPv6. Las IP públicas y los hashes salen tal cual, porque son los IOC que se analizan.
 - Solo un analista cambia la política, con `/politica local|seudonimizado|remoto` en la sesión; queda en `human_action` y en el ledger.
-- `SOC_DATA_POLICY=remote` (o `remote_pseudonymized`) hace que los casos nuevos nazcan con esa política.
+- `VIGIL_DATA_POLICY=remote` (o `remote_pseudonymized`) hace que los casos nuevos nazcan con esa política.
 - Un proveedor nuevo declara `remote`; si no lo declara, se trata como remoto.
 
-**Inteligencia de amenazas:** desactivada mientras `SOC_INTEL_PROVIDERS` esté vacío (`otx`, `virustotal`, separados por comas). Cada proveedor implementa `IntelProvider` (`soc_agent/tools/intel/__init__.py`) y se consulta solo a través de `core.intel.lookup`, que aplica caché, cuota y reintentos y guarda cada petición en `intel_result`.
+**Inteligencia de amenazas:** desactivada mientras `VIGIL_INTEL_PROVIDERS` esté vacío (`otx`, `virustotal`, separados por comas). Cada proveedor implementa `IntelProvider` (`vigil_investigate/tools/intel/__init__.py`) y se consulta solo a través de `core.intel.lookup`, que aplica caché, cuota y reintentos y guarda cada petición en `intel_result`.
 - **AlienVault OTX** (`tools/intel/otx.py`): `OTX_API_KEY` es opcional, porque la API también responde sin clave.
   - Una validación `whitelist` o un falso positivo declarado → `clean`.
   - Uno o más pulses → `suspicious`. OTX no da veredicto y sus pulses incluyen indicadores benignos.
@@ -139,30 +140,30 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
   - **Términos de uso:** la [API pública](https://docs.virustotal.com/reference/public-vs-premium-api) prohíbe el uso en productos comerciales y en flujos de negocio que no aporten archivos nuevos. Que VIGIL sea de código abierto no te exime: si lo usas en un SOC corporativo, necesitas una licencia de VirusTotal que lo permita. La responsabilidad es de quien pone la clave.
 - **`intel.lookup`** recibe solo IDs `IOC-…` que `ioc.extract` dejó como evidencia del caso, nunca texto libre. Antes de consultar aplica las salvaguardas de `tools/intel/guards.py`:
   - Las IP no públicas (privadas, reservadas, de documentación) nunca salen.
-  - Los dominios internos nunca salen: los sufijos de red local (`local`, `internal`, `lan`, `corp`, `home.arpa`…) y los de `SOC_INTERNAL_DOMAINS`.
+  - Los dominios internos nunca salen: los sufijos de red local (`local`, `internal`, `lan`, `corp`, `home.arpa`…) y los de `VIGIL_INTERNAL_DOMAINS`.
   - Una URL con parámetros o fragmento necesita que un analista la apruebe con `/aprobar IOC-…`; queda en `human_action` y en el ledger. La aprobación no levanta los bloqueos anteriores.
   - Solo se consultan valores; nunca se envía un archivo.
 - Lo consultado sale a un servicio externo: solo IOC sintéticos o públicos en desarrollo.
 
-**Reglas Sigma:** `sigma.evaluate` evalúa el conjunto curado de `soc_agent/tools/sigma/rules/` sobre los eventos de Sysmon 1 (`process_creation`) y de PowerShell 4104 (`ps_script`).
+**Reglas Sigma:** `sigma.evaluate` evalúa el conjunto curado de `vigil_investigate/tools/sigma/rules/` sobre los eventos de Sysmon 1 (`process_creation`) y de PowerShell 4104 (`ps_script`).
 - Son copias sin cambios de SigmaHQ bajo la DRL 1.1: cada coincidencia, también en el resumen que ve el modelo, lleva el autor, el enlace a la regla y la licencia. No quites esos campos.
 - El evaluador soporta un subconjunto de Sigma. Una regla con un modificador, un campo o una condición que no soporta no se carga, y `tests/test_sigma.py` falla.
-- Para añadir una regla, sigue `soc_agent/tools/sigma/rules/README.md`.
+- Para añadir una regla, sigue `vigil_investigate/tools/sigma/rules/README.md`.
 
-**MITRE ATT&CK:** el bundle STIX oficial no se incluye en el repositorio. Descárgalo de [attack-stix-data](https://github.com/mitre-attack/attack-stix-data) y cárgalo con `soc attack load enterprise-attack-20.1.json`; `soc attack list` muestra las versiones cargadas. Su uso está sujeto a los [términos de MITRE](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
+**MITRE ATT&CK:** el bundle STIX oficial no se incluye en el repositorio. Descárgalo de [attack-stix-data](https://github.com/mitre-attack/attack-stix-data) y cárgalo con `vigil attack load enterprise-attack-20.1.json`; `vigil attack list` muestra las versiones cargadas. Su uso está sujeto a los [términos de MITRE](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
 - Un catálogo cargado no se reemplaza: la misma versión desde otro archivo se rechaza.
 - El caso fija la versión más reciente al primer mapeo y no la cambia después; queda en el ledger con el sha256 del archivo.
 - Las tácticas salen del bundle, nunca de una lista escrita a mano.
 - Un ID inexistente, obsoleto o revocado en la versión del caso se rechaza.
 - Estados del mapeo: `proposed` (sin evidencias), `supported` (con evidencias del caso) y `confirmed` (solo un analista, y solo si está respaldado).
-- `soc attack telemetry <caso>` sugiere, por técnica mapeada, los data components y fuentes de registro que usan sus Detection Strategies y Analytics (ATT&CK v18+) y que los eventos del caso no cubren. Qué cubre cada parser está en `PARSER_COMPONENTS` (`core/attack.py`): actualízalo al añadir un parser. Son sugerencias y no cambian la confianza.
+- `vigil attack telemetry <caso>` sugiere, por técnica mapeada, los data components y fuentes de registro que usan sus Detection Strategies y Analytics (ATT&CK v18+) y que los eventos del caso no cubren. Qué cubre cada parser está en `PARSER_COMPONENTS` (`core/attack.py`): actualízalo al añadir un parser. Son sugerencias y no cambian la confianza.
 
-**Límites por investigación:** `SOC_MAX_TOOL_CALLS` (30 por defecto) y `SOC_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.
+**Límites por investigación:** `VIGIL_MAX_TOOL_CALLS` (30 por defecto) y `VIGIL_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.
 - Las llamadas a herramientas rechazadas también cuentan.
 - Al agotarse un límite, la llamada no se hace y el caso pasa a `ESPERANDO_ANALISTA` con el motivo, si está planificando o recolectando.
 - `call_model` lanza `LimitExceeded`, que es un `LLMError`.
 
-**Logs técnicos:** una línea JSON por evento, con `case_id` y `tool_run_id` cuando aplica. `SOC_LOG_LEVEL` (por defecto `WARNING`) y `SOC_LOG_FILE` (por defecto stderr). Antes de escribir se redactan:
+**Logs técnicos:** una línea JSON por evento, con `case_id` y `tool_run_id` cuando aplica. `VIGIL_LOG_LEVEL` (por defecto `WARNING`) y `VIGIL_LOG_FILE` (por defecto stderr). Antes de escribir se redactan:
 - las claves de URL;
 - los valores de `password=`, `token:`, `api_key` y similares;
 - las cabeceras `Authorization` y `Bearer`;
@@ -172,13 +173,13 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
 Usa `logging.getLogger(__name__)` y pasa los datos en `extra`. Nunca pongas contenido de evidencias en los logs: para eso está el ledger.
 
 ```bash
-soc                              # sesión interactiva; /ayuda lista los comandos
-soc cases                        # casos recientes (--limit, --json)
-soc verify INC-00142             # código de salida 0 íntegro, 1 con problemas, 2 error
-soc verify INC-00142 --json
-soc timeline INC-00142 --limit 50 --json
-soc reputation 'hxxp://bad[.]example/x.sh'   # fuera de un caso; mismas salvaguardas que intel.lookup
-soc reputation 'https://bad.example/?q=1' --permitir-parametros --json
+vigil                              # sesión interactiva; /ayuda lista los comandos
+vigil cases                        # casos recientes (--limit, --json)
+vigil verify INC-00142             # código de salida 0 íntegro, 1 con problemas, 2 error
+vigil verify INC-00142 --json
+vigil timeline INC-00142 --limit 50 --json
+vigil reputation 'hxxp://bad[.]example/x.sh'   # fuera de un caso; mismas salvaguardas que intel.lookup
+vigil reputation 'https://bad.example/?q=1' --permitir-parametros --json
 ```
 
 La línea de tiempo ordena por hora UTC y conserva la marca original y su procedencia horaria. Para continuar, pasa el objeto JSON de `next_cursor` a `--cursor`. Un cursor nulo indica que llegaste a la última página.
@@ -192,15 +193,15 @@ mismos eventos entre fuentes.
 #### Investigar una alerta de autenticación
 
 ```bash
-soc playbooks list
-soc investigate alert.json --log auth.log --json
-soc report INC-00142 --format json --language es
+vigil playbooks list
+vigil investigate alert.json --log auth.log --json
+vigil report INC-00142 --format json --language es
 ```
 
 Para guardar el mismo borrador validado como PDF, elige el idioma y la ruta:
 
 ```bash
-soc report INC-00142 --format pdf --language es --output incidente.pdf
+vigil report INC-00142 --format pdf --language es --output incidente.pdf
 ```
 
 El PDF usa la plantilla de VIGIL, con las quince secciones, números de
@@ -215,8 +216,8 @@ una plantilla institucional. La plantilla integrada incluye las quince secciones
 y el índice de evidencias.
 
 ```bash
-soc report INC-00142 --format docx --language es --output incidente.docx
-soc report INC-00142 --format docx --language en --template institucional.docx --output incident.docx
+vigil report INC-00142 --format docx --language es --output incidente.docx
+vigil report INC-00142 --format docx --language en --template institucional.docx --output incident.docx
 ```
 
 Escribe los marcadores como texto en Word. `{{ titles.executive_summary }}`
@@ -252,7 +253,7 @@ la exportación JSON conservan los valores originales para verificación. Un
 nombre de archivo que tenga forma de dominio puede mostrarse también con
 `[.]` en los reportes legibles.
 
-El informe y `soc review` advierten cuando falta la fuente declarada de
+El informe y `vigil review` advierten cuando falta la fuente declarada de
 un IOC o los hitos del incidente aparecen en orden cronológico incoherente.
 Son avisos informativos. En JSON, `warnings` contiene `code`, `path` y
 `detail`. El PDF y el DOCX integrado muestran las advertencias en la línea
@@ -289,7 +290,7 @@ de autenticación Linux. Solo se adjuntan los archivos indicados en la línea de
 - `suspicious-powershell` exige creación de procesos de Sysmon en la ventana, lee los bloques
   4104 y evalúa las reglas Sigma curadas. Una coincidencia de nivel alto recomienda escalar.
 - `malware-hash` exige creación de procesos de Sysmon y busca ejecuciones del hash en el host.
-  Antes consulta el hash, nunca el archivo, en los proveedores de `SOC_INTEL_PROVIDERS`;
+  Antes consulta el hash, nunca el archivo, en los proveedores de `VIGIL_INTEL_PROVIDERS`;
   sin proveedores la reputación queda como `unverified`. La reputación es `corroborated`
   solo con dos fuentes: dos proveedores, o uno y la presencia del hash en los eventos del
   caso. Una ejecución del hash o la reputación corroborada recomiendan escalar. Si faltan datos de la
@@ -299,18 +300,18 @@ Un acceso correcto después de los fallos recomienda escalar para revisión.
 La clasificación queda como `inconclusive` cuando falta evidencia para determinar
 la autorización de la actividad. La investigación se ejecuta localmente.
 
-`soc report` imprime el JSON validado. Si falla una validación bloqueante, imprime
+`vigil report` imprime el JSON validado. Si falla una validación bloqueante, imprime
 el error en stderr y devuelve el código 2.
 
-`soc review <caso>` es la revisión humana de un caso analizado. Sin opciones muestra la
+`vigil review <caso>` es la revisión humana de un caso analizado. Sin opciones muestra la
 evaluación, las recomendaciones de escalamiento y las validaciones que bloquean la aprobación,
 sin cambiar el caso. Con opciones:
 
 ```bash
-soc review INC-00142 --clasificacion true_positive --severidad high --motivo "Acceso no autorizado"
-soc review INC-00142 --aprobar                          # cierra el caso (CERRADA)
-soc review INC-00142 --escalar --motivo "Acceso confirmado"   # ESCALADA
-soc review INC-00142 --mas "Faltan los logs del VPN"    # vuelve a RECOLECTANDO
+vigil review INC-00142 --clasificacion true_positive --severidad high --motivo "Acceso no autorizado"
+vigil review INC-00142 --aprobar                          # cierra el caso (CERRADA)
+vigil review INC-00142 --escalar --motivo "Acceso confirmado"   # ESCALADA
+vigil review INC-00142 --mas "Faltan los logs del VPN"    # vuelve a RECOLECTANDO
 ```
 
 - La primera acción pasa el caso de `ANALIZADA` a `EN_REVISION`.
@@ -318,52 +319,52 @@ soc review INC-00142 --mas "Faltan los logs del VPN"    # vuelve a RECOLECTANDO
 - Una corrección se guarda como una evaluación nueva en el ledger (`case_assessment` con el
   bloque `correction`: regla corregida, justificación y cambios), así que el informe muestra la
   clasificación vigente. La evaluación original se conserva.
-- Cada acción queda en `human_action` con el analista de `SOC_ANALYST` (o el usuario del
+- Cada acción queda en `human_action` con el analista de `VIGIL_ANALYST` (o el usuario del
   sistema). Se puede corregir y decidir en la misma orden.
 
 Al aprobar o escalar, el caso queda **firmado** (H5-06):
 
 - Se guarda la versión final del informe en español e inglés (tabla `final_report`, donde
-  `soc_app` solo puede insertar y leer). Desde entonces `soc report` exporta esa versión y no la
+  `vigil_app` solo puede insertar y leer). Desde entonces `vigil report` exporta esa versión y no la
   reconstruye.
 - El ledger registra sus SHA-256 (`report_final`) y la firma Ed25519 de esa entrada
   (`report_signature`), que encadena todo el caso.
-- La clave privada vive **fuera de la base**, en el archivo de `SOC_SIGNING_KEY`. Sin ella no se
+- La clave privada vive **fuera de la base**, en el archivo de `VIGIL_SIGNING_KEY`. Sin ella no se
   puede aprobar ni escalar. Créala una vez:
 
 ```bash
-soc keygen ~/.config/soc/firma.pem      # crea firma.pem (0600) y firma.pem.pub; nunca sobrescribe
-export SOC_SIGNING_KEY=~/.config/soc/firma.pem
+vigil keygen ~/.config/vigil/firma.pem      # crea firma.pem (0600) y firma.pem.pub; nunca sobrescribe
+export VIGIL_SIGNING_KEY=~/.config/vigil/firma.pem
 ```
 
-`soc verify` comprueba la versión final contra sus hashes y la firma con
-`SOC_SIGNING_PUBLIC_KEY` (o la pública derivada de `SOC_SIGNING_KEY`). Quien solo audita necesita
+`vigil verify` comprueba la versión final contra sus hashes y la firma con
+`VIGIL_SIGNING_PUBLIC_KEY` (o la pública derivada de `VIGIL_SIGNING_KEY`). Quien solo audita necesita
 la `.pub`. Si un caso aprobado no tiene firma, o la firma no se puede comprobar, `verify` falla.
 No subas nunca la clave privada al repositorio (`*.pem` está en `.gitignore`).
 
-`soc api` levanta la **API local** (H5-10, diseño técnico §8). Expone los mismos casos de uso
+`vigil api` levanta la **API local** (H5-10, diseño técnico §8). Expone los mismos casos de uso
 que la CLI, sobre la capa `app`:
 - Solo escucha en loopback (`127.0.0.1` por omisión, puerto 8765) y rechaza otros `Host`.
-- Exige `Authorization: Bearer <SOC_API_TOKEN>`, con un token de 32 caracteres o más.
-- Las revisiones se registran con el analista de `SOC_ANALYST`.
+- Exige `Authorization: Bearer <VIGIL_API_TOKEN>`, con un token de 32 caracteres o más.
+- Las revisiones se registran con el analista de `VIGIL_ANALYST`.
 - No tiene CORS ni `/docs`; el esquema está en `/api/v1/openapi.json`.
 
 ```bash
-export SOC_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
-soc api
-curl -H "Authorization: Bearer $SOC_API_TOKEN" http://127.0.0.1:8765/api/v1/cases
-curl -H "Authorization: Bearer $SOC_API_TOKEN" -F alert=@alert.json -F logs=@auth.log      http://127.0.0.1:8765/api/v1/cases
+export VIGIL_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+vigil api
+curl -H "Authorization: Bearer $VIGIL_API_TOKEN" http://127.0.0.1:8765/api/v1/cases
+curl -H "Authorization: Bearer $VIGIL_API_TOKEN" -F alert=@alert.json -F logs=@auth.log      http://127.0.0.1:8765/api/v1/cases
 ```
 
 | Método y ruta (`/api/v1`) | CLI |
 | --- | --- |
-| `GET /playbooks` | `soc playbooks list` |
-| `GET /cases`, `GET /cases/{id}` | `soc cases` |
-| `POST /cases` (multipart: `alert`, `logs`, `artifact`) | `soc investigate` |
-| `GET /cases/{id}/reviews`, `POST /cases/{id}/reviews` | `soc review` |
-| `POST /cases/{id}/reports` (`format`: json, pdf o docx; `language`) | `soc report` |
-| `GET /cases/{id}/integrity` | `soc verify` |
-| `POST /intel/lookup` | `soc reputation` |
+| `GET /playbooks` | `vigil playbooks list` |
+| `GET /cases`, `GET /cases/{id}` | `vigil cases` |
+| `POST /cases` (multipart: `alert`, `logs`, `artifact`) | `vigil investigate` |
+| `GET /cases/{id}/reviews`, `POST /cases/{id}/reviews` | `vigil review` |
+| `POST /cases/{id}/reports` (`format`: json, pdf o docx; `language`) | `vigil report` |
+| `GET /cases/{id}/integrity` | `vigil verify` |
+| `POST /intel/lookup` | `vigil reputation` |
 
 Los errores devuelven `{"detail": ...}`:
 
@@ -377,14 +378,14 @@ Los errores devuelven `{"detail": ...}`:
 
 La sesión interactiva (`POST /cases/{id}/messages`) queda para cuando exista la web.
 
-`soc corrections` consulta las correcciones de los analistas (H5-08, PRD §5.10): caso, fecha,
+`vigil corrections` consulta las correcciones de los analistas (H5-08, PRD §5.10): caso, fecha,
 analista, regla corregida, valores anterior y nuevo, y justificación, de la más reciente a la
 más antigua. Se filtra con `--regla`, `--analista` y `--caso`, y `--json` añade los patrones.
 Al final agrupa los cambios que se repiten con la misma regla en varios casos (patrones
 recurrentes). **Es solo consulta:** no cambia reglas, playbooks ni políticas. Una regla se
 ajusta a mano y en un PR, a partir de casos revisados.
 
-`soc assets import <archivo>` importa el inventario de activos (H5-07) desde CSV o YAML.
+`vigil assets import <archivo>` importa el inventario de activos (H5-07) desde CSV o YAML.
 Columnas: `hostname` y `criticality` (`low`, `medium`, `high`, `critical`) obligatorias; `ip`,
 `os`, `function`, `owner` e `internet_exposed` opcionales. Una celda vacía es un dato ausente.
 
@@ -401,7 +402,7 @@ assets:
 - Se valida todo el archivo antes de importar. Una fila inválida o un equipo repetido
   rechaza el archivo completo e indica el número de activo.
 - Una importación nueva actualiza los activos por nombre de equipo, sin distinguir
-  mayúsculas. `soc assets list` muestra el inventario.
+  mayúsculas. `vigil assets list` muestra el inventario.
 - Al investigar, el `target_host` de la alerta se busca en el inventario:
   - La copia del activo queda en el ledger del caso (`asset_context`), así que actualizar el
     inventario no cambia casos anteriores.
@@ -432,13 +433,13 @@ entrada en `CASES`.
 
 El arnés aprueba también el informe de cada escenario analizado: escala el caso si el playbook
 lo recomienda y lo aprueba si no. Lo firma con una clave Ed25519 efímera que solo existe durante
-la prueba y comprueba la firma con `soc verify`; `signed` lo indica en la salida. Si la aprobación
+la prueba y comprueba la firma con `vigil verify`; `signed` lo indica en la salida. Si la aprobación
 o la firma fallan, el escenario no pasa. Esto cubre el criterio de salida de H5 «el reporte de cada
 escenario se aprueba y firma».
 
 #### Logs web, de aplicaciones y de Wazuh
 
-`soc investigate` acepta varios `--log` en la misma ejecución. Cada original
+`vigil investigate` acepta varios `--log` en la misma ejecución. Cada original
 conserva su parser y versión, cantidad de eventos, SHA-256 de la ingesta y
 registros omitidos en el ledger.
 
@@ -536,11 +537,11 @@ Coloca el archivo en el directorio de entrada y arranca el ejecutor:
 
 ```bash
 docker compose --profile pcap up -d --build tshark
-docker compose --profile pcap run --rm --build --no-deps -T app soc analyze entrada/capture.pcap
-docker compose --profile pcap run --rm --no-deps -T app soc analyze entrada/capture.pcapng --json
+docker compose --profile pcap run --rm --build --no-deps -T app vigil analyze entrada/capture.pcap
+docker compose --profile pcap run --rm --no-deps -T app vigil analyze entrada/capture.pcapng --json
 ```
 
-`soc analyze` funciona fuera de un caso y usa la cola compartida, sin
+`vigil analyze` funciona fuera de un caso y usa la cola compartida, sin
 requerir PostgreSQL. Muestra un resumen y los indicios con sus números de trama.
 `--json` entrega el estado, el conteo y, en caso de éxito, los campos extraídos.
 Devuelve 0 si termina, 1 si el ejecutor rechaza la captura o falla al analizarla,
@@ -568,12 +569,12 @@ de cabeceras, partes, texto o URLs y los adjuntos que no se pudieron decodificar
 [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601.html)
 
 También puedes analizar un archivo sin abrir un caso desde una instalación local
-de `soc`. Esta modalidad lee el correo directamente y no requiere PostgreSQL ni
+de `vigil`. Esta modalidad lee el correo directamente y no requiere PostgreSQL ni
 el contenedor de TShark:
 
 ```bash
-soc analyze mensaje.eml
-soc analyze mensaje.eml --json
+vigil analyze mensaje.eml
+vigil analyze mensaje.eml --json
 ```
 
 El resumen muestra los resultados declarados de autenticación y los dominios
@@ -583,14 +584,14 @@ mayores de 10 MiB devuelven 1 y los errores de acceso al archivo devuelven 2.
 
 #### Investigar una captura o un correo
 
-`soc investigate` acepta `--artifact` con una captura PCAP/PCAPNG para una
+`vigil investigate` acepta `--artifact` con una captura PCAP/PCAPNG para una
 alerta con `alert_category: suspicious_network_connection`, o con un archivo
 `.eml` para `alert_category: phishing`. La captura requiere el perfil
 `pcap` de Docker Compose activo. El correo se procesa localmente.
 
 ```bash
-soc investigate alerta-red.json --artifact captura.pcapng --json
-soc investigate alerta-correo.json --artifact mensaje.eml --json
+vigil investigate alerta-red.json --artifact captura.pcapng --json
+vigil investigate alerta-correo.json --artifact mensaje.eml --json
 ```
 
 Los playbooks conservan el original y citan la evidencia por trama o parte
@@ -603,7 +604,7 @@ contenido cifrado y las declaraciones de autenticación quedaron sin verificar.
 ### Evaluaciones de investigación
 
 Con el entorno Python instalado, las migraciones aplicadas y
-`SOC_DATABASE_URL` apuntando a una base de pruebas, puedes ejecutar un
+`VIGIL_DATABASE_URL` apuntando a una base de pruebas, puedes ejecutar un
 escenario desde la raíz del repositorio:
 
 ```bash
@@ -622,8 +623,8 @@ docker compose --profile pcap run --rm --build -T \
 ```
 
 El modo predeterminado usa las observaciones deterministas del playbook. El
-modo `--live` carga el proveedor configurado mediante `SOC_LLM_PROVIDER`,
-`SOC_LLM_MODEL` y su credencial. Puedes elegir otro modelo mediante `--model`.
+modo `--live` carga el proveedor configurado mediante `VIGIL_LLM_PROVIDER`,
+`VIGIL_LLM_MODEL` y su credencial. Puedes elegir otro modelo mediante `--model`.
 Cada llamada usa temperatura cero y limita la salida a 96 tokens. Ajusta el límite con
 `--max-output-tokens` si el modelo requiere más.
 El proveedor recibe nombres de pasos y recuentos de eventos sintéticos y
@@ -695,13 +696,13 @@ solo telemetría de otros procesos produce `suspicious`. El playbook recomienda
 escalar al observar la ejecución del hash de la alerta, incluso cuando el
 analista confirmó que la ejecución estaba autorizada.
 
-En la sesión, `/nuevo` crea un caso, `/adjuntar <ruta>` copia el original al almacén y ejecuta `artifact.describe`, `/estado` muestra las herramientas ejecutadas y sus evidencias, y `/verificar` valida el caso. El agente conversacional llega con H1-11. `SOC_ANALYST` fija el nombre del analista; si falta, se usa el usuario del sistema.
+En la sesión, `/nuevo` crea un caso, `/adjuntar <ruta>` copia el original al almacén y ejecuta `artifact.describe`, `/estado` muestra las herramientas ejecutadas y sus evidencias, y `/verificar` valida el caso. El agente conversacional llega con H1-11. `VIGIL_ANALYST` fija el nombre del analista; si falta, se usa el usuario del sistema.
 
-Con Compose, la sesión usa `soc_app_user` (contraseña `SOC_APP_PASSWORD`, creado en el primer arranque de la base por `docker/db-init.sh`) y el servicio `migrate` aplica las migraciones con el dueño antes de arrancarla. Los archivos de `./entrada` se ven en `/home/soc/entrada`, en solo lectura:
+Con Compose, la sesión usa `vigil_app_user` (contraseña `VIGIL_APP_PASSWORD`, creado en el primer arranque de la base por `docker/db-init.sh`) y el servicio `migrate` aplica las migraciones con el dueño antes de arrancarla. Los archivos de `./entrada` se ven en `/home/vigil/entrada`, en solo lectura:
 
 ```bash
 docker compose run --rm --build app            # /adjuntar entrada/captura.pcap
-docker compose run --rm app soc cases
+docker compose run --rm app vigil cases
 ```
 
 Si la base se creó antes de este cambio, el usuario no existe: créalo a mano (arriba) o borra el volumen con `docker compose down -v`.
@@ -721,7 +722,7 @@ Si la base se creó antes de este cambio, el usuario no existe: créalo a mano (
 
 ## Reglas del proyecto
 
-- **Dependencias entre paquetes:** `soc_agent.domain` no importa nada interno; `cli` y `api` solo llaman a `app`; `tools` no conoce al LLM.
+- **Dependencias entre paquetes:** `vigil_investigate.domain` no importa nada interno; `cli` y `api` solo llaman a `app`; `tools` no conoce al LLM.
 - **Sin herramientas `restricted`:** bloquear IP, aislar equipos o modificar reglas SIEM no existe como código en el MVP.
 - **Solo datos sintéticos o redistribuibles** en el repositorio. Nunca logs reales de una organización.
 - **Credenciales ficticias en pruebas:** el escáner de secretos de la CI no distingue una clave falsa de una real.

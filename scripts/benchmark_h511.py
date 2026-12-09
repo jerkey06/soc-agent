@@ -1,4 +1,4 @@
-"""Mide H5-11 con la base desechable soc_h511 y el ejecutor TShark de Compose."""
+"""Mide H5-11 con la base desechable vigil_h511 y el ejecutor TShark de Compose."""
 
 import json
 import platform
@@ -16,16 +16,16 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.engine import Engine
 
 from scripts.check_pcap_worker import pcap, udp
-from soc_agent.app import captures, cases, investigations
-from soc_agent.app.verify import verify_case
-from soc_agent.app.workspace import required_env
-from soc_agent.core.ingest import ingest
-from soc_agent.core.tools import ToolRegistry, ToolRunner, default_registry
-from soc_agent.domain.models import DataPolicy, InvestigationState, ToolStatus
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.pcap.queue import MAX_CAPTURE_BYTES, CaptureStatus
-from soc_agent.storage.tables import event, investigation, tool_run
-from soc_agent.tools.contract import ToolOutput, ToolSpec
+from vigil_investigate.app import captures, cases, investigations
+from vigil_investigate.app.verify import verify_case
+from vigil_investigate.app.workspace import required_env
+from vigil_investigate.core.ingest import ingest
+from vigil_investigate.core.tools import ToolRegistry, ToolRunner, default_registry
+from vigil_investigate.domain.models import DataPolicy, InvestigationState, ToolStatus
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.pcap.queue import MAX_CAPTURE_BYTES, CaptureStatus
+from vigil_investigate.storage.tables import event, investigation, tool_run
+from vigil_investigate.tools.contract import ToolOutput, ToolSpec
 
 PCAP_BYTES = 500_000_000
 EVENTS = 1_000_000
@@ -272,19 +272,19 @@ def measure_deadline(engine: Engine, store: ArtifactStore, release: Event) -> di
 
 
 def main() -> int:
-    url = sa.make_url(required_env("SOC_DATABASE_URL"))
-    if url.database != "soc_h511":
-        raise ValueError("El arnés requiere la base desechable soc_h511")
+    url = sa.make_url(required_env("VIGIL_DATABASE_URL"))
+    if url.database != "vigil_h511":
+        raise ValueError("El arnés requiere la base desechable vigil_h511")
     engine = sa.create_engine(url)
     try:
         with engine.connect() as conn:
             if conn.scalar(sa.select(investigation.c.id).limit(1)) is not None:
                 raise ValueError("El arnés requiere una base recién migrada, sin casos")
             postgres = conn.scalar(sa.text("SHOW server_version"))
-        store = ArtifactStore(Path(required_env("SOC_ARTIFACT_DIR")))
+        store = ArtifactStore(Path(required_env("VIGIL_ARTIFACT_DIR")))
         fixture = Path("evals/brute-force-malicious")
         with (
-            TemporaryDirectory(prefix="soc-h511-") as work,
+            TemporaryDirectory(prefix="vigil-h511-") as work,
             ThreadPoolExecutor(max_workers=1) as pool,
         ):
             release = Event()

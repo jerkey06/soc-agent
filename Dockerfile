@@ -2,14 +2,14 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
-RUN useradd --create-home --uid 10001 soc
+RUN useradd --create-home --uid 10001 vigil
 
-WORKDIR /opt/soc-agent
+WORKDIR /opt/vigil
 COPY pyproject.toml LICENSE NOTICE ./
-COPY soc_agent ./soc_agent
-RUN pip install --no-cache-dir . && rm -rf /opt/soc-agent/soc_agent
+COPY vigil_investigate ./vigil_investigate
+RUN pip install --no-cache-dir . && rm -rf /opt/vigil/vigil_investigate
 
-USER soc
-WORKDIR /home/soc
-# Existen en la imagen para que el volumen del almacén herede el dueño soc.
+USER vigil
+WORKDIR /home/vigil
+# Existen en la imagen para que el volumen del almacén herede el dueño vigil.
 RUN mkdir artifacts entrada && mkdir -p -m 0700 pcap/inbox pcap/outbox

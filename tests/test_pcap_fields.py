@@ -2,7 +2,7 @@
 
 import hashlib
 
-from soc_agent.pcap import fields
+from vigil_investigate.pcap import fields
 
 
 def test_tls_certificate_fingerprint_and_negotiated_version():

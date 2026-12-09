@@ -6,20 +6,20 @@ import pytest
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from soc_agent.app.cases import add_artifact, approve_intel_lookup, run_tool
-from soc_agent.core.tools import ToolRunner, default_registry
-from soc_agent.domain.intel import IntelStatus, ProviderVerdict
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import human_action, intel_result
-from soc_agent.tools.intel.guards import (
+from vigil_investigate.app.cases import add_artifact, approve_intel_lookup, run_tool
+from vigil_investigate.core.tools import ToolRunner, default_registry
+from vigil_investigate.domain.intel import IntelStatus, ProviderVerdict
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import human_action, intel_result
+from vigil_investigate.tools.intel.guards import (
     INTERNAL_SUFFIXES,
     blocked,
     internal_suffixes,
     needs_approval,
 )
-from soc_agent.tools.intel.lookup import LookupIn, lookup, providers_from_env
-from soc_agent.tools.ioc import Ioc, ioc_id
+from vigil_investigate.tools.intel.lookup import LookupIn, lookup, providers_from_env
+from vigil_investigate.tools.ioc import Ioc, ioc_id
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 # Las IP de documentación (203.0.113.0/24…) no son públicas y nunca saldrían: para probar una
@@ -46,7 +46,7 @@ def _ioc(value, kind):
     ],
 )
 def test_blocked(value, kind, reason, monkeypatch):
-    monkeypatch.setenv("SOC_INTERNAL_DOMAINS", " acme.example ,")
+    monkeypatch.setenv("VIGIL_INTERNAL_DOMAINS", " acme.example ,")
     assert reason in blocked(_ioc(value, kind), internal_suffixes())
 
 
@@ -71,15 +71,15 @@ def test_urls_with_parameters_need_approval():
 
 
 def test_providers_from_env(monkeypatch):
-    monkeypatch.delenv("SOC_INTEL_PROVIDERS", raising=False)
+    monkeypatch.delenv("VIGIL_INTEL_PROVIDERS", raising=False)
     assert providers_from_env() == []  # nada sale por defecto
-    monkeypatch.setenv("SOC_INTEL_PROVIDERS", "OTX, otx")
+    monkeypatch.setenv("VIGIL_INTEL_PROVIDERS", "OTX, otx")
     assert [p.name for p in providers_from_env()] == ["otx"]
     monkeypatch.delenv("VIRUSTOTAL_API_KEY", raising=False)
-    monkeypatch.setenv("SOC_INTEL_PROVIDERS", "otx,virustotal")
+    monkeypatch.setenv("VIGIL_INTEL_PROVIDERS", "otx,virustotal")
     with pytest.raises(ValueError, match="VIRUSTOTAL_API_KEY"):
         providers_from_env()
-    monkeypatch.setenv("SOC_INTEL_PROVIDERS", "shodan")
+    monkeypatch.setenv("VIGIL_INTEL_PROVIDERS", "shodan")
     with pytest.raises(ValueError, match="desconocido"):
         providers_from_env()
 
@@ -112,7 +112,7 @@ class _Ctx:
         return self.providers
 
     def reputation(self, ioc):
-        from soc_agent.domain.intel import aggregate
+        from vigil_investigate.domain.intel import aggregate
 
         self.queried.append(ioc.value)
         return aggregate([_verdict("fake", "suspicious", ioc)])
@@ -143,7 +143,7 @@ def test_tool_applies_guards_before_any_query():
 def test_tool_without_providers_sends_nothing():
     ioc = _ioc(PUBLIC_IP, "ip")
     out = lookup(LookupIn(ioc_ids=[ioc.id]), _Ctx([ioc], providers=False))
-    assert out.status == "unavailable" and "SOC_INTEL_PROVIDERS" in out.limitations[0]
+    assert out.status == "unavailable" and "VIGIL_INTEL_PROVIDERS" in out.limitations[0]
     out = lookup(LookupIn(ioc_ids=[ioc.id]), _Ctx([ioc], providers=None))
     assert out.status == "unavailable" and "desconocido" in out.limitations[0]
 

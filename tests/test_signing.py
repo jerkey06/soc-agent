@@ -7,15 +7,15 @@ import pytest
 import sqlalchemy as sa
 from typer.testing import CliRunner
 
-from soc_agent.app import investigations, reports, review, workspace
-from soc_agent.app.verify import verify_case
-from soc_agent.cli import main as cli_main
-from soc_agent.cli.main import app
-from soc_agent.core import states
-from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger, signing
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import final_report, investigation
+from vigil_investigate.app import investigations, reports, review, workspace
+from vigil_investigate.app.verify import verify_case
+from vigil_investigate.cli import main as cli_main
+from vigil_investigate.cli.main import app
+from vigil_investigate.core import states
+from vigil_investigate.domain.models import InvestigationState as S
+from vigil_investigate.evidence import ledger, signing
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import final_report, investigation
 
 runner = CliRunner()
 
@@ -24,8 +24,8 @@ runner = CliRunner()
 def key_path(tmp_path, monkeypatch):
     path = tmp_path / "claves" / "firma.pem"
     signing.generate(path)
-    monkeypatch.setenv("SOC_SIGNING_KEY", str(path))
-    monkeypatch.delenv("SOC_SIGNING_PUBLIC_KEY", raising=False)
+    monkeypatch.setenv("VIGIL_SIGNING_KEY", str(path))
+    monkeypatch.delenv("VIGIL_SIGNING_PUBLIC_KEY", raising=False)
     return path
 
 
@@ -57,13 +57,13 @@ def test_sign_and_check(tmp_path):
 
 
 def test_keys_come_from_the_environment(tmp_path, monkeypatch):
-    monkeypatch.delenv("SOC_SIGNING_KEY", raising=False)
-    monkeypatch.delenv("SOC_SIGNING_PUBLIC_KEY", raising=False)
-    with pytest.raises(signing.SigningError, match="SOC_SIGNING_KEY"):
+    monkeypatch.delenv("VIGIL_SIGNING_KEY", raising=False)
+    monkeypatch.delenv("VIGIL_SIGNING_PUBLIC_KEY", raising=False)
+    with pytest.raises(signing.SigningError, match="VIGIL_SIGNING_KEY"):
         signing.private_key_from_env()
     assert signing.public_key_from_env() is None
     (tmp_path / "x.pem").write_text("no es una clave")
-    monkeypatch.setenv("SOC_SIGNING_KEY", str(tmp_path / "x.pem"))
+    monkeypatch.setenv("VIGIL_SIGNING_KEY", str(tmp_path / "x.pem"))
     with pytest.raises(signing.SigningError, match="No se pudo leer"):
         signing.private_key_from_env()
 
@@ -144,16 +144,16 @@ def test_escalation_is_also_signed_and_the_app_role_cannot_edit_it(conn, tmp_pat
     review.decide_case(conn, case_id, "marta", "escalate", "Acceso confirmado")
     assert ledger.entries(conn, case_id)[-1].entry_type == "report_signature"
     with conn.begin_nested() as savepoint:
-        conn.execute(sa.text("SET LOCAL ROLE soc_app"))
+        conn.execute(sa.text("SET LOCAL ROLE vigil_app"))
         with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
             conn.execute(sa.update(final_report).values(content="{}"))
         savepoint.rollback()
 
 
 def test_approval_without_key_changes_nothing(conn, tmp_path, monkeypatch):
-    monkeypatch.delenv("SOC_SIGNING_KEY", raising=False)
+    monkeypatch.delenv("VIGIL_SIGNING_KEY", raising=False)
     case_id = _analyzed(conn, tmp_path)
-    with pytest.raises(signing.SigningError, match="SOC_SIGNING_KEY"):
+    with pytest.raises(signing.SigningError, match="VIGIL_SIGNING_KEY"):
         review.decide_case(conn, case_id, "marta", "approve")
     assert states.get(conn, case_id).state == S.ANALIZADA
     assert reports.final_version(conn, case_id, "es") is None
@@ -188,8 +188,8 @@ def test_verify_cli_shows_the_signature(conn, tmp_path, key_path, monkeypatch):
     monkeypatch.setattr(workspace.Workspace, "from_env", classmethod(lambda cls: ws))
     monkeypatch.setattr(cli_main.console, "width", 200)
     # Quien verifica solo necesita la pública.
-    monkeypatch.delenv("SOC_SIGNING_KEY")
-    monkeypatch.setenv("SOC_SIGNING_PUBLIC_KEY", f"{key_path}.pub")
+    monkeypatch.delenv("VIGIL_SIGNING_KEY")
+    monkeypatch.setenv("VIGIL_SIGNING_PUBLIC_KEY", f"{key_path}.pub")
     result = runner.invoke(app, ["verify", case_id])
     assert result.exit_code == 0, result.output
     assert "versión final firmada con sha256:" in result.stdout

@@ -7,12 +7,12 @@ import pytest
 import sqlalchemy as sa
 from typer.testing import CliRunner
 
-from soc_agent.app import verify as verify_app
-from soc_agent.app.verify import VerifyReport, verify_case
-from soc_agent.cli.main import app
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import artifact, ledger_entry
+from vigil_investigate.app import verify as verify_app
+from vigil_investigate.app.verify import VerifyReport, verify_case
+from vigil_investigate.cli.main import app
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import artifact, ledger_entry
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 DATA = b"<Event><EventID>4625</EventID></Event>"

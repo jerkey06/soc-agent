@@ -7,14 +7,14 @@ import pytest
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from soc_agent.app.cases import assess_case, execute_playbook
-from soc_agent.core import states
-from soc_agent.core.assessment import Telemetry, evaluate
-from soc_agent.domain.assessment import AssessmentFacts, ObservedImpact
-from soc_agent.domain.models import InvestigationState as State
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import evidence, tool_run
+from vigil_investigate.app.cases import assess_case, execute_playbook
+from vigil_investigate.core import states
+from vigil_investigate.core.assessment import Telemetry, evaluate
+from vigil_investigate.domain.assessment import AssessmentFacts, ObservedImpact
+from vigil_investigate.domain.models import InvestigationState as State
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import evidence, tool_run
 
 CASE = "INC-TEST-1"
 CURRENT = Telemetry(seq=7, blocked=False, cap=None, limitations=())

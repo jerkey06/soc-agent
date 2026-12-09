@@ -2,20 +2,20 @@ import pytest
 import sqlalchemy as sa
 from typer.testing import CliRunner
 
-from soc_agent.app import cases, workspace
-from soc_agent.cli import main as cli_main
-from soc_agent.cli.main import app
-from soc_agent.core import states
-from soc_agent.core.model_calls import call_model
-from soc_agent.core.policy import PolicyViolation, set_policy, violation
-from soc_agent.domain.models import DataPolicy
-from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.llm.base import LLMError, LLMResponse, Message
-from soc_agent.llm.openrouter import OpenRouterProvider
-from soc_agent.llm.recorded import ReplayProvider
-from soc_agent.storage.tables import human_action, investigation
+from vigil_investigate.app import cases, workspace
+from vigil_investigate.cli import main as cli_main
+from vigil_investigate.cli.main import app
+from vigil_investigate.core import states
+from vigil_investigate.core.model_calls import call_model
+from vigil_investigate.core.policy import PolicyViolation, set_policy, violation
+from vigil_investigate.domain.models import DataPolicy
+from vigil_investigate.domain.models import InvestigationState as S
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.llm.base import LLMError, LLMResponse, Message
+from vigil_investigate.llm.openrouter import OpenRouterProvider
+from vigil_investigate.llm.recorded import ReplayProvider
+from vigil_investigate.storage.tables import human_action, investigation
 
 
 class _Provider:
@@ -58,11 +58,11 @@ def test_providers_declare_where_data_goes(tmp_path):
 
 
 def test_default_policy_from_env(monkeypatch):
-    monkeypatch.delenv("SOC_DATA_POLICY", raising=False)
+    monkeypatch.delenv("VIGIL_DATA_POLICY", raising=False)
     assert cases.default_policy() is DataPolicy.LOCAL
-    monkeypatch.setenv("SOC_DATA_POLICY", "remote")
+    monkeypatch.setenv("VIGIL_DATA_POLICY", "remote")
     assert cases.default_policy() is DataPolicy.REMOTE
-    monkeypatch.setenv("SOC_DATA_POLICY", "remoto")
+    monkeypatch.setenv("VIGIL_DATA_POLICY", "remoto")
     with pytest.raises(ValueError, match="local, remote_pseudonymized o remote"):
         cases.default_policy()
 
@@ -80,13 +80,13 @@ def test_session_policy_needs_open_case(monkeypatch, tmp_path):
 
 
 def test_new_case_is_local_and_records_it(conn, monkeypatch):
-    monkeypatch.delenv("SOC_DATA_POLICY", raising=False)
+    monkeypatch.delenv("VIGIL_DATA_POLICY", raising=False)
     case = cases.open_case(conn, "ana")
     assert case.data_policy is DataPolicy.LOCAL
     assert states.get(conn, case.id).data_policy is DataPolicy.LOCAL
     assert ledger.entries(conn, case.id)[0].content == {"analyst": "ana", "data_policy": "local"}
 
-    monkeypatch.setenv("SOC_DATA_POLICY", "remote")
+    monkeypatch.setenv("VIGIL_DATA_POLICY", "remote")
     assert cases.open_case(conn, "ana").data_policy is DataPolicy.REMOTE
 
 

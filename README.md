@@ -13,7 +13,7 @@ qué sucede dentro de tu infraestructura.
 [![Licencia: Apache-2.0](https://img.shields.io/badge/licencia-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg?logo=python&logoColor=white)](pyproject.toml)
 [![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1.svg?logo=postgresql&logoColor=white)](compose.yaml)
-[![Estado: v0.1.0.dev0](https://img.shields.io/badge/estado-pre--release-orange.svg)](soc_agent/__init__.py)
+[![Estado: v0.1.0.dev0](https://img.shields.io/badge/estado-pre--release-orange.svg)](vigil_investigate/__init__.py)
 [![Ruff](https://img.shields.io/badge/lint-ruff-261230.svg)](https://github.com/astral-sh/ruff)
 
 [Guía de usuario](docs/guia-usuario.md) ·
@@ -80,7 +80,7 @@ VIGIL invierte el enfoque:
 | | |
 | --- | --- |
 | 🔎 **Investigación guiada** | Cinco playbooks (fuerza bruta, PowerShell sospechoso, hash de malware, conexión de red sospechosa y phishing), con condiciones de escalamiento explícitas |
-| 🧾 **Evidence Ledger** | Cadena de hashes SHA-256 de solo inserción, con originales direccionados por contenido. `soc verify` detecta cualquier alteración |
+| 🧾 **Evidence Ledger** | Cadena de hashes SHA-256 de solo inserción, con originales direccionados por contenido. `vigil verify` detecta cualquier alteración |
 | ✍️ **Informes firmados** | 15 secciones en español o inglés, exportables a JSON, PDF y DOCX (con plantilla institucional). IOC desactivados (`hxxp`, `[.]`) y firma Ed25519 al aprobar |
 | 🧠 **LLM opcional y acotado** | OpenRouter o un modelo local (Ollama u otro servidor compatible con OpenAI). El modelo solo propone; la aplicación valida cada afirmación y cada herramienta |
 | 🕵️ **Privacidad por diseño** | Tres políticas de datos: `local`, `remote_pseudonymized` y `remote`. Con la seudonimizada, usuarios, equipos, IP y dominios internos se envían con seudónimos |
@@ -139,17 +139,17 @@ como crítico en el inventario.
 recomienda escalar: hubo un acceso exitoso después de los fallos y el activo es crítico. Sin
 confirmación de autorización, la clasificación queda `inconclusive`: la herramienta no supone.
 
-<img src="docs/img/cli-investigate.svg" alt="VIGIL en soc investigate: caso INC-00001 analizado, tres consultas con su evidencia y dos motivos de escalamiento" width="100%">
+<img src="docs/img/cli-investigate.svg" alt="VIGIL en vigil investigate: caso INC-00001 analizado, tres consultas con su evidencia y dos motivos de escalamiento" width="100%">
 
 **2. Revisar.** El analista confirma que el acceso no estaba autorizado, corrige la clasificación
 y la severidad con su justificación, y escala el caso. La corrección queda en el ledger.
 
-<img src="docs/img/cli-review.svg" alt="VIGIL en soc review: evaluación corregida a true_positive con severidad alta y caso escalado" width="100%">
+<img src="docs/img/cli-review.svg" alt="VIGIL en vigil review: evaluación corregida a true_positive con severidad alta y caso escalado" width="100%">
 
 **3. Verificar.** La cadena del ledger, los originales y la firma Ed25519 de la versión final
 se comprueban de nuevo.
 
-<img src="docs/img/cli-verify.svg" alt="VIGIL en soc verify: cadena del ledger, dos artefactos y firma de la versión final verificados" width="100%">
+<img src="docs/img/cli-verify.svg" alt="VIGIL en vigil verify: cadena del ledger, dos artefactos y firma de la versión final verificados" width="100%">
 
 **4. Informe.** PDF con las 15 secciones: cada hallazgo cita su evidencia y su entrada del
 ledger, cada original aparece con su SHA-256 y los IOC salen desactivados (`auth[.]log`).
@@ -166,8 +166,8 @@ ledger, cada original aparece con su SHA-256 y los IOC salen desactivados (`auth
 ### Con Docker Compose
 
 ```bash
-git clone https://github.com/jerkey06/soc-agent.git
-cd soc-agent
+git clone https://github.com/jerkey06/soc-agent.git vigil
+cd vigil
 cp .env.example .env                  # cambia las contraseñas
 docker compose up -d --wait db        # PostgreSQL 18 en 127.0.0.1
 docker compose run --rm --build app   # aplica migraciones y abre la CLI
@@ -185,27 +185,27 @@ Los requisitos completos están en la [guía de usuario](docs/guia-usuario.md#1-
 
 ## Uso
 
-El ejecutable de esta versión es `soc`.
+El ejecutable principal es `vigil`. Consulta la [guía de actualización](docs/guia-usuario.md#actualizar-una-instalación-anterior) para migrar desde una instalación anterior.
 
 ```bash
 # 1. Contexto: inventario de activos y catálogo ATT&CK oficial de MITRE
-soc assets import inventario.csv
-soc attack load enterprise-attack.json
+vigil assets import inventario.csv
+vigil attack load enterprise-attack.json
 
 # 2. Investigar una alerta con sus logs
-soc investigate alerta.json --log auth.log
-soc cases
-soc timeline INC-00001
+vigil investigate alerta.json --log auth.log
+vigil cases
+vigil timeline INC-00001
 
 # 3. Revisar: corregir, escalar o aprobar
-soc review INC-00001
-soc review INC-00001 --clasificacion true_positive --motivo "Acceso no autorizado confirmado"
-soc review INC-00001 --escalar --motivo "Cuenta comprometida"
+vigil review INC-00001
+vigil review INC-00001 --clasificacion true_positive --motivo "Acceso no autorizado confirmado"
+vigil review INC-00001 --escalar --motivo "Cuenta comprometida"
 
 # 4. Informe firmado y verificación de integridad
-soc keygen ~/.config/soc/firma.pem
-soc report INC-00001 --format pdf --language es --output informe.pdf
-soc verify INC-00001
+vigil keygen ~/.config/vigil/firma.pem
+vigil report INC-00001 --format pdf --language es --output informe.pdf
+vigil verify INC-00001
 ```
 
 Una alerta es un JSON pequeño (ejemplo sintético):
@@ -227,22 +227,22 @@ Una alerta es un JSON pequeño (ejemplo sintético):
 
 | Comando | Qué hace |
 | --- | --- |
-| `soc` | Sesión interactiva sobre un caso (`/ayuda`) |
-| `soc investigate` | Crea un caso y ejecuta el playbook de la alerta |
-| `soc cases` | Lista los casos |
-| `soc timeline` | Eventos del caso por hora UTC, con la hora original de cada fuente |
-| `soc review` | Corrige la evaluación, aprueba, escala o pide más investigación |
-| `soc corrections` | Correcciones de los analistas y patrones recurrentes |
-| `soc report` | Exporta el informe (JSON, PDF o DOCX; `es` o `en`) |
-| `soc verify` | Verifica la cadena del ledger, los originales y la firma |
-| `soc keygen` | Crea la clave Ed25519 de firma |
-| `soc analyze` | Analiza una captura o un correo |
-| `soc reputation` | Reputación de un IOC en los proveedores activados |
-| `soc playbooks` | Playbooks disponibles |
-| `soc attack` | Catálogo MITRE ATT&CK versionado |
-| `soc assets` | Inventario de activos |
-| `soc llm` | Prueba un modelo fuera de cualquier caso |
-| `soc api` | API local en `http://127.0.0.1:8765/api/v1` |
+| `vigil` | Sesión interactiva sobre un caso (`/ayuda`) |
+| `vigil investigate` | Crea un caso y ejecuta el playbook de la alerta |
+| `vigil cases` | Lista los casos |
+| `vigil timeline` | Eventos del caso por hora UTC, con la hora original de cada fuente |
+| `vigil review` | Corrige la evaluación, aprueba, escala o pide más investigación |
+| `vigil corrections` | Correcciones de los analistas y patrones recurrentes |
+| `vigil report` | Exporta el informe (JSON, PDF o DOCX; `es` o `en`) |
+| `vigil verify` | Verifica la cadena del ledger, los originales y la firma |
+| `vigil keygen` | Crea la clave Ed25519 de firma |
+| `vigil analyze` | Analiza una captura o un correo |
+| `vigil reputation` | Reputación de un IOC en los proveedores activados |
+| `vigil playbooks` | Playbooks disponibles |
+| `vigil attack` | Catálogo MITRE ATT&CK versionado |
+| `vigil assets` | Inventario de activos |
+| `vigil llm` | Prueba un modelo fuera de cualquier caso |
+| `vigil api` | API local en `http://127.0.0.1:8765/api/v1` |
 
 </details>
 
@@ -345,7 +345,7 @@ el modelo puedan tomar el control:
 Monolito modular en Python 3.12 con capas estrictas:
 
 ```text
-soc_agent/
+vigil_investigate/
 ├── cli/        Typer + Rich         ┐ solo pueden importar app y domain
 ├── api/        FastAPI local         ┘
 ├── app/        casos de uso (investigar, revisar, informar, verificar…)
@@ -375,16 +375,16 @@ partida.
 
 | Variable | Para qué |
 | --- | --- |
-| `SOC_DATABASE_URL` | Conexión a PostgreSQL |
-| `SOC_ARTIFACT_DIR` | Almacén de originales |
-| `SOC_DATA_POLICY` | `local`, `remote_pseudonymized` o `remote` |
-| `SOC_LLM_PROVIDER`, `SOC_LLM_MODEL` | `openrouter` o `local`, y el modelo |
-| `SOC_INTEL_PROVIDERS` | `otx`, `virustotal` o ambos (vacío: ninguno) |
-| `SOC_SIGNING_KEY` | Clave Ed25519 que firma los casos aprobados |
-| `SOC_API_TOKEN` | Token de la API local |
+| `VIGIL_DATABASE_URL` | Conexión a PostgreSQL |
+| `VIGIL_ARTIFACT_DIR` | Almacén de originales |
+| `VIGIL_DATA_POLICY` | `local`, `remote_pseudonymized` o `remote` |
+| `VIGIL_LLM_PROVIDER`, `VIGIL_LLM_MODEL` | `openrouter` o `local`, y el modelo |
+| `VIGIL_INTEL_PROVIDERS` | `otx`, `virustotal` o ambos (vacío: ninguno) |
+| `VIGIL_SIGNING_KEY` | Clave Ed25519 que firma los casos aprobados |
+| `VIGIL_API_TOKEN` | Token de la API local |
 
 También puedes ponerlas, salvo los secretos, en un `config.toml` de usuario, y guardar los
-secretos en el llavero del sistema con `soc secret set`. La lista completa y
+secretos en el llavero del sistema con `vigil secret set`. La lista completa y
 el formato del archivo están en la [guía de usuario](docs/guia-usuario.md#2-configuración).
 
 ## Hoja de ruta
@@ -403,7 +403,7 @@ del MVP están completos:
 Siguiente hito, en el [plan de experiencia de uso](docs/plan-experiencia.md):
 
 - [ ] **H6, experiencia de uso:** salir de la fase de pre-lanzamiento.
-  - Instalación con un comando (`uvx soc-agent` o `npx soc-agent`) y asistente `soc init` para
+  - Instalación con un comando (`uvx --from vigil-investigate vigil`) y asistente `vigil init` para
     claves de API, idioma, apariencia y modelo.
   - Sesión conversacional en lenguaje natural, con las mismas reglas de evidencia, permisos y
     política de datos.

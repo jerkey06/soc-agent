@@ -1,6 +1,6 @@
 import importlib
 
-import soc_agent
+import vigil_investigate
 
 PACKAGES = [
     "cli",
@@ -19,5 +19,5 @@ PACKAGES = [
 
 def test_packages_import():
     for name in PACKAGES:
-        importlib.import_module(f"soc_agent.{name}")
-    assert soc_agent.__version__
+        importlib.import_module(f"vigil_investigate.{name}")
+    assert vigil_investigate.__version__

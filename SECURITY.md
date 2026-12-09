@@ -12,7 +12,7 @@ VIGIL procesa datos hostiles (logs, correos, PCAP, respuestas de proveedores ext
 
 - Hacer que el agente ejecute una acción no permitida o una herramienta no registrada, incluida la inyección de instrucciones dentro de los datos.
 - Leer archivos fuera del caso o enviar datos del caso a un destino externo sin la autorización de la política.
-- Alterar el Evidence Ledger, los artefactos o un reporte aprobado sin que `soc verify` lo detecte.
+- Alterar el Evidence Ledger, los artefactos o un reporte aprobado sin que `vigil verify` lo detecte.
 - Escapar del sandbox de análisis de PCAP o de plantillas.
 - Exponer secretos (claves de API, claves de firma) en logs, reportes o el repositorio.
 

@@ -7,12 +7,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.core.intel import lookup
-from soc_agent.domain.intel import IntelVerdict
-from soc_agent.storage.tables import intel_result
-from soc_agent.tools.intel import ProviderError, retry_after
-from soc_agent.tools.intel.virustotal import VirusTotalProvider
-from soc_agent.tools.ioc import Ioc, ioc_id
+from vigil_investigate.core.intel import lookup
+from vigil_investigate.domain.intel import IntelVerdict
+from vigil_investigate.storage.tables import intel_result
+from vigil_investigate.tools.intel import ProviderError, retry_after
+from vigil_investigate.tools.intel.virustotal import VirusTotalProvider
+from vigil_investigate.tools.ioc import Ioc, ioc_id
 
 FAKE = "valor-ficticio-vt"  # las claves reales son 64 hex: nunca una con esa forma aquí
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

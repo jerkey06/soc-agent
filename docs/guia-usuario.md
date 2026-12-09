@@ -31,14 +31,52 @@ head` con el usuario propietario).
 
 ```bash
 pip install .
-export SOC_DATABASE_URL=postgresql+psycopg://soc_app_user:...@127.0.0.1:5432/soc
-export SOC_ARTIFACT_DIR=~/soc/artefactos
-soc --help
+export VIGIL_DATABASE_URL=postgresql+psycopg://vigil_app_user:...@127.0.0.1:5432/vigil
+export VIGIL_ARTIFACT_DIR=~/vigil/artefactos
+vigil --help
 ```
 
-La aplicación se conecta con el rol `soc_app`, que solo puede insertar y leer en el ledger, en
+La aplicación se conecta con el rol `vigil_app`, que solo puede insertar y leer en el ledger, en
 las versiones finales y en los resultados de inteligencia. Ni siquiera la propia aplicación
 puede reescribir la historia de un caso.
+
+### Actualizar una instalación anterior
+
+En una instalación por Python, crea un entorno virtual nuevo e instala desde
+este repositorio con `pip install .`. El paquete se llama `vigil-investigate`,
+su módulo es `vigil_investigate` y el comando principal es `vigil`. El
+ejecutable `soc` está disponible durante la transición para los scripts existentes.
+
+Usa variables `VIGIL_*` para configurar VIGIL. Un valor no vacío de
+`VIGIL_*` prevalece sobre su equivalente `SOC_*`. La aplicación usa el
+directorio `vigil` para la configuración y el servicio `vigil` del llavero.
+Puede leer el archivo y el llavero anteriores durante la transición. Para los
+ajustes personales, copia `config.toml` al directorio nuevo y conserva los
+originales hasta verificar la actualización. `vigil secret set` escribe en
+la ubicación nueva.
+
+**Docker Compose con datos existentes.** Haz primero el
+[respaldo conjunto](../CONTRIBUTING.md#respaldo-y-restauración). Para seguir usando
+los volúmenes anteriores, pásale a todos los comandos `-p soc-agent` o el
+nombre de proyecto con el que se crearon. Conserva en `.env` los valores
+anteriores de `POSTGRES_DB` y `POSTGRES_USER`. En una instalación previa
+por defecto son `soc_agent` y `soc_owner`. Fija también
+`VIGIL_DB_APP_USER=soc_app_user` si ese era tu usuario de aplicación.
+Compose admite `SOC_APP_PASSWORD` durante la transición. Usa la contraseña
+existente al definir `VIGIL_APP_PASSWORD`.
+
+```bash
+docker compose -p soc-agent up -d --wait db
+docker compose -p soc-agent run --rm --build migrate
+docker compose -p soc-agent run --rm --build app vigil cases
+```
+
+Comprueba un caso conocido con `vigil verify` y la clave pública original
+antes de reanudar el servicio. La actualización aplica la migración de permisos
+de `vigil_app` y conserva el protocolo de firma de los informes existentes.
+Para volver temporalmente al ejecutable anterior, usa los mismos volúmenes y
+credenciales con la versión anterior. Mantén el respaldo hasta que la
+verificación de casos y artefactos termine correctamente.
 
 ## 2. Configuración
 
@@ -47,41 +85,41 @@ configuración](#archivo-de-configuración). Solo son obligatorias las dos prime
 
 | Variable | Para qué |
 | --- | --- |
-| `SOC_DATABASE_URL` | Conexión a PostgreSQL con el usuario de la aplicación |
-| `SOC_ARTIFACT_DIR` | Almacén de originales, direccionado por SHA-256 |
-| `SOC_ANALYST` | Nombre del analista en las acciones humanas (por omisión, el usuario del sistema) |
-| `SOC_DATA_POLICY` | Política de datos de los casos nuevos: `local` (por omisión), `remote_pseudonymized` o `remote` |
-| `SOC_LLM_PROVIDER`, `SOC_LLM_MODEL` | Modelo: `openrouter` (por omisión, con `OPENROUTER_API_KEY`) o `local` |
-| `SOC_LOCAL_LLM_URL`, `SOC_LOCAL_LLM_API_KEY` | Servidor compatible con OpenAI para `local` (Ollama en loopback por omisión) |
-| `SOC_INTEL_PROVIDERS` | Proveedores de inteligencia activados: `otx`, `virustotal` o ambos. Vacío: ninguno |
+| `VIGIL_DATABASE_URL` | Conexión a PostgreSQL con el usuario de la aplicación |
+| `VIGIL_ARTIFACT_DIR` | Almacén de originales, direccionado por SHA-256 |
+| `VIGIL_ANALYST` | Nombre del analista en las acciones humanas (por omisión, el usuario del sistema) |
+| `VIGIL_DATA_POLICY` | Política de datos de los casos nuevos: `local` (por omisión), `remote_pseudonymized` o `remote` |
+| `VIGIL_LLM_PROVIDER`, `VIGIL_LLM_MODEL` | Modelo: `openrouter` (por omisión, con `OPENROUTER_API_KEY`) o `local` |
+| `VIGIL_LOCAL_LLM_URL`, `VIGIL_LOCAL_LLM_API_KEY` | Servidor compatible con OpenAI para `local` (Ollama en loopback por omisión) |
+| `VIGIL_INTEL_PROVIDERS` | Proveedores de inteligencia activados: `otx`, `virustotal` o ambos. Vacío: ninguno |
 | `OTX_API_KEY`, `VIRUSTOTAL_API_KEY` | Clave de cada proveedor; la aporta cada usuario |
-| `SOC_INTERNAL_DOMAINS` | Sufijos de dominios internos que nunca se consultan fuera |
-| `SOC_MAX_TOOL_CALLS`, `SOC_MAX_TOKENS` | Límites por investigación |
-| `SOC_SIGNING_KEY` | Clave privada Ed25519 que firma los casos aprobados (§6) |
-| `SOC_SIGNING_PUBLIC_KEY` | Clave pública para verificar sin la privada |
-| `SOC_API_TOKEN` | Token de la API local (§8) |
-| `SOC_LOG_LEVEL`, `SOC_LOG_FILE` | Logs estructurados (WARNING y stderr por omisión) |
+| `VIGIL_INTERNAL_DOMAINS` | Sufijos de dominios internos que nunca se consultan fuera |
+| `VIGIL_MAX_TOOL_CALLS`, `VIGIL_MAX_TOKENS` | Límites por investigación |
+| `VIGIL_SIGNING_KEY` | Clave privada Ed25519 que firma los casos aprobados (§6) |
+| `VIGIL_SIGNING_PUBLIC_KEY` | Clave pública para verificar sin la privada |
+| `VIGIL_API_TOKEN` | Token de la API local (§8) |
+| `VIGIL_LOG_LEVEL`, `VIGIL_LOG_FILE` | Logs estructurados (WARNING y stderr por omisión) |
 
 Las claves de API nunca se guardan en la base ni aparecen en los logs.
 
 ### Archivo de configuración
 
 Los ajustes que no son secretos también pueden ir en un archivo TOML, para no repetir las
-variables en cada terminal. `soc` lo busca en:
+variables en cada terminal. `vigil` lo busca en:
 
 | Sistema | Ruta |
 | --- | --- |
-| Windows | `%APPDATA%\soc-agent\config.toml` |
-| macOS | `~/Library/Application Support/soc-agent/config.toml` |
-| Linux | `$XDG_CONFIG_HOME/soc-agent/config.toml` (por omisión `~/.config/…`) |
+| Windows | `%APPDATA%\vigil\config.toml` |
+| macOS | `~/Library/Application Support/vigil/config.toml` |
+| Linux | `$XDG_CONFIG_HOME/vigil/config.toml` (por omisión `~/.config/…`) |
 
-`SOC_CONFIG_FILE` apunta a otro archivo. Una variable de entorno con valor gana siempre al
+`VIGIL_CONFIG_FILE` apunta a otro archivo. Una variable de entorno con valor gana siempre al
 archivo; una vacía cuenta como no definida. Así, el `.env` de Docker Compose sigue mandando.
 
 ```toml
 [general]
 analyst = "ana"
-artifact_dir = "~/soc/artefactos"
+artifact_dir = "~/vigil/artefactos"
 data_policy = "local"
 internal_domains = ["acme.local", "corp.acme.com"]
 
@@ -98,36 +136,36 @@ max_tool_calls = 30
 max_tokens = 200000
 
 [signing]
-# key = "~/soc/firma.pem"
-# public_key = "~/soc/firma.pub.pem"
+# key = "~/vigil/firma.pem"
+# public_key = "~/vigil/firma.pub.pem"
 
 [logs]
 level = "WARNING"
-# file = "~/soc/soc.log"
+# file = "~/vigil/vigil.log"
 ```
 
-Una clave desconocida o con un tipo erróneo detiene `soc` con el motivo. Los secretos
-(`SOC_DATABASE_URL`, `SOC_API_TOKEN`, `OPENROUTER_API_KEY`, `SOC_LOCAL_LLM_API_KEY`,
+Una clave desconocida o con un tipo erróneo detiene `vigil` con el motivo. Los secretos
+(`VIGIL_DATABASE_URL`, `VIGIL_API_TOKEN`, `OPENROUTER_API_KEY`, `VIGIL_LOCAL_LLM_API_KEY`,
 `OTX_API_KEY`, `VIRUSTOTAL_API_KEY`) no se aceptan en el archivo: van en el llavero o en el
 entorno.
 
 ### Secretos en el llavero del sistema
 
 ```bash
-soc secret set OPENROUTER_API_KEY     # pide el valor sin mostrarlo
-echo "$CLAVE" | soc secret set OTX_API_KEY   # o lo lee de stdin, para scripts
-soc secret list                       # de dónde sale cada secreto, nunca su valor
-soc secret delete OTX_API_KEY
+vigil secret set OPENROUTER_API_KEY     # pide el valor sin mostrarlo
+echo "$CLAVE" | vigil secret set OTX_API_KEY   # o lo lee de stdin, para scripts
+vigil secret list                       # de dónde sale cada secreto, nunca su valor
+vigil secret delete OTX_API_KEY
 ```
 
-`soc secret set` guarda el valor en el llavero del sistema (Administrador de credenciales en
+`vigil secret set` guarda el valor en el llavero del sistema (Administrador de credenciales en
 Windows, Llavero en macOS, Secret Service en Linux). Donde no hay llavero, como en un servidor
 sin sesión gráfica o en un contenedor, lo guarda en `secrets.toml`, junto a `config.toml`, con
-permisos `600`. Si ese archivo es legible por otros usuarios, `soc` se niega a usarlo. En
+permisos `600`. Si ese archivo es legible por otros usuarios, `vigil` se niega a usarlo. En
 Windows no se revisan sus permisos: la carpeta de `%APPDATA%` ya es solo del usuario.
 
 El valor nunca se pasa como argumento, para que no quede en el historial de la terminal. Al
-arrancar, `soc` rellena los secretos que faltan en el entorno con el llavero y luego con el
+arrancar, `vigil` rellena los secretos que faltan en el entorno con el llavero y luego con el
 archivo; una variable de entorno con valor, como las del `.env` de Docker Compose, siempre gana.
 Los valores cargados se ocultan en los logs igual que los del entorno.
 
@@ -144,8 +182,8 @@ el uso comercial: revisa sus condiciones antes de activarlo.
 La criticidad del activo determina la severidad y el escalamiento.
 
 ```bash
-soc assets import inventario.csv    # hostname, criticality, ip, os, function, owner, internet_exposed
-soc assets list
+vigil assets import inventario.csv    # hostname, criticality, ip, os, function, owner, internet_exposed
+vigil assets list
 ```
 
 ### 3.2 Catálogo ATT&CK (opcional)
@@ -153,7 +191,7 @@ soc assets list
 Descarga el bundle STIX oficial de MITRE y cárgalo. Una versión cargada no se reemplaza.
 
 ```bash
-soc attack load enterprise-attack-18.1.json
+vigil attack load enterprise-attack-18.1.json
 ```
 
 ### 3.3 Investigar una alerta
@@ -169,10 +207,10 @@ La alerta es un JSON con la categoría y el alcance. Cada categoría activa su p
 | `phishing` | `phishing` | `--artifact correo.eml` |
 
 ```bash
-soc investigate alerta.json --log auth.log --log auth.log.1
-soc investigate phishing.json --artifact correo.eml
-soc cases
-soc timeline INC-00142
+vigil investigate alerta.json --log auth.log --log auth.log.1
+vigil investigate phishing.json --artifact correo.eml
+vigil cases
+vigil timeline INC-00142
 ```
 
 El caso queda en uno de estos estados:
@@ -187,22 +225,22 @@ Una carencia nunca se convierte en «no pasó nada».
 ### 3.4 Revisar, aprobar o escalar
 
 ```bash
-soc review INC-00142                                  # evaluación, escalamiento y bloqueos
-soc review INC-00142 --clasificacion true_positive --motivo "Acceso no autorizado confirmado"
-soc review INC-00142 --escalar --motivo "Cuenta comprometida"
-soc review INC-00142 --aprobar
-soc review INC-00142 --mas "Faltan los logs del VPN"  # vuelve a recolección
+vigil review INC-00142                                  # evaluación, escalamiento y bloqueos
+vigil review INC-00142 --clasificacion true_positive --motivo "Acceso no autorizado confirmado"
+vigil review INC-00142 --escalar --motivo "Cuenta comprometida"
+vigil review INC-00142 --aprobar
+vigil review INC-00142 --mas "Faltan los logs del VPN"  # vuelve a recolección
 ```
 
-Cada corrección queda en el ledger con la regla que corrige y su justificación. `soc
+Cada corrección queda en el ledger con la regla que corrige y su justificación. `vigil
 corrections` las consulta y agrupa los patrones recurrentes; no cambia reglas ni políticas.
 
 ### 3.5 Informe
 
 ```bash
-soc report INC-00142 --format pdf --language es --output informe.pdf
-soc report INC-00142 --format docx --language en --output report.docx
-soc report INC-00142                                   # JSON validado
+vigil report INC-00142 --format pdf --language es --output informe.pdf
+vigil report INC-00142 --format docx --language en --output report.docx
+vigil report INC-00142                                   # JSON validado
 ```
 
 El informe tiene las 15 secciones del PRD y desactiva los IOC en PDF y DOCX (`hxxp`, `[.]`).
@@ -211,7 +249,7 @@ desde su versión final firmada.
 
 ## 4. Sesión interactiva
 
-`soc` sin argumentos abre una sesión sobre un caso, con comandos como `/nuevo`, `/abrir <caso>` y
+`vigil` sin argumentos abre una sesión sobre un caso, con comandos como `/nuevo`, `/abrir <caso>` y
 `/politica local|seudonimizado|remoto`; `/ayuda` los lista. La conversación libre con el modelo
 todavía no está en la CLI. Cuando un modelo interviene, solo propone herramientas y
 afirmaciones: la aplicación valida cada una contra la evidencia antes de aceptarla, con un
@@ -221,8 +259,8 @@ límite de llamadas y de tokens.
 
 ```bash
 docker compose --profile pcap up -d tshark
-soc analyze captura.pcap     # TShark en un contenedor sin red, sin privilegios y de solo lectura
-soc analyze correo.eml       # cabeceras, enlaces y adjuntos; nunca abre los adjuntos
+vigil analyze captura.pcap     # TShark en un contenedor sin red, sin privilegios y de solo lectura
+vigil analyze correo.eml       # cabeceras, enlaces y adjuntos; nunca abre los adjuntos
 ```
 
 El contenido cifrado no se inspecciona. Una captura de más de 500 MB o dañada falla de forma
@@ -234,12 +272,12 @@ Al aprobar o escalar, el caso guarda la versión final del informe y la firma co
 la clave una vez y guárdala fuera de la base y del repositorio:
 
 ```bash
-soc keygen ~/.config/soc/firma.pem
-export SOC_SIGNING_KEY=~/.config/soc/firma.pem
-soc verify INC-00142        # cadena del ledger, originales, versión final y firma
+vigil keygen ~/.config/vigil/firma.pem
+export VIGIL_SIGNING_KEY=~/.config/vigil/firma.pem
+vigil verify INC-00142        # cadena del ledger, originales, versión final y firma
 ```
 
-Quien solo audita necesita la clave pública (`SOC_SIGNING_PUBLIC_KEY=firma.pem.pub`).
+Quien solo audita necesita la clave pública (`VIGIL_SIGNING_PUBLIC_KEY=firma.pem.pub`).
 
 ## 7. Respaldo
 
@@ -251,8 +289,8 @@ No hay borrado automático: la retención la decide cada equipo (decisión Q6).
 ## 8. API local
 
 ```bash
-export SOC_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
-soc api                     # http://127.0.0.1:8765/api/v1
+export VIGIL_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+vigil api                     # http://127.0.0.1:8765/api/v1
 ```
 
 Solo escucha en loopback y exige `Authorization: Bearer <token>`. Expone los mismos casos de uso
@@ -260,7 +298,7 @@ que la CLI. Las rutas están en [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## 9. Límites conocidos del MVP
 
-- **Un analista a la vez.** La identidad del analista se declara (`SOC_ANALYST`) y no se autentica.
+- **Un analista a la vez.** La identidad del analista se declara (`VIGIL_ANALYST`) y no se autentica.
 - **Severidad.** Exige evidencia del impacto observado. Mientras falte, queda como limitación y el
   analista la fija al revisar.
 - **Precisión y recall.** No se publican: quince escenarios no bastan para estimarlos.

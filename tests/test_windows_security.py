@@ -10,14 +10,14 @@ from ipaddress import IPv4Address
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.app.cases import add_artifact
-from soc_agent.core.ingest import ingest
-from soc_agent.domain.events import AuthActivity, OcsfStatus, TzSource
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import event
-from soc_agent.tools.logs import windows_security
-from soc_agent.tools.logs.windows_security import PARSER, Options, WindowsSecurityParser
+from vigil_investigate.app.cases import add_artifact
+from vigil_investigate.core.ingest import ingest
+from vigil_investigate.domain.events import AuthActivity, OcsfStatus, TzSource
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import event
+from vigil_investigate.tools.logs import windows_security
+from vigil_investigate.tools.logs.windows_security import PARSER, Options, WindowsSecurityParser
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 NS = "http://schemas.microsoft.com/win/2004/08/events/event"

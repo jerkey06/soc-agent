@@ -16,15 +16,15 @@ jobs:
       postgres: # para las pruebas de migraciones; base desechable
         image: postgres:18
         env:
-          POSTGRES_DB: soc_test
-          POSTGRES_USER: soc_test
-          POSTGRES_PASSWORD: soc_test
+          POSTGRES_DB: vigil_test
+          POSTGRES_USER: vigil_test
+          POSTGRES_PASSWORD: vigil_test
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U soc_test -d soc_test"
+          --health-cmd "pg_isready -U vigil_test -d vigil_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      SOC_DATABASE_URL: postgresql+psycopg://soc_test:soc_test@localhost:5432/soc_test
+      VIGIL_DATABASE_URL: postgresql+psycopg://vigil_test:vigil_test@localhost:5432/vigil_test
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -58,13 +58,13 @@ jobs:
       - name: Contraseña desechable para la base de pruebas
         run: |
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
-          echo "SOC_APP_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "VIGIL_APP_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
       - run: docker compose up -d --wait db
-      - run: docker compose exec -T db psql -U soc_owner -d soc_agent -c "select version();"
-      # Corre las migraciones y entra como soc_app_user: sin sus permisos, `soc cases` falla.
-      - run: docker compose run --rm --build -T app soc cases
+      - run: docker compose exec -T db psql -U vigil_owner -d vigil -c "select version();"
+      # Corre las migraciones y entra como vigil_app_user: sin sus permisos, `vigil cases` falla.
+      - run: docker compose run --rm --build -T app vigil cases
       # La sesión interactiva termina limpia al recibir fin de entrada.
-      - run: docker compose run --rm -T app soc < /dev/null
+      - run: docker compose run --rm -T app vigil < /dev/null
 
       - name: TShark aislado y cola de capturas
         run: |
@@ -75,7 +75,7 @@ jobs:
           test "$(docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$worker")" = '500000000 402653184 32'
           test "$(docker inspect --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}' "$worker")" = '["ALL"] ["no-new-privileges:true"]'
           docker inspect --format '{{json .Mounts}}' "$worker" |
-            python3 -c 'import json, sys; assert {m["Destination"]: m["RW"] for m in json.load(sys.stdin)} == {"/home/soc/pcap/inbox": False, "/home/soc/pcap/outbox": True}'
+            python3 -c 'import json, sys; assert {m["Destination"]: m["RW"] for m in json.load(sys.stdin)} == {"/home/vigil/pcap/inbox": False, "/home/vigil/pcap/outbox": True}'
           docker compose --profile pcap run --rm --no-deps -T \
             -v "$PWD/tests/fixtures/pcap:/fixtures:ro" \
             app python - --fixtures /fixtures < scripts/check_pcap_worker.py

@@ -7,9 +7,9 @@ import pytest
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from soc_agent.core import events as event_store
-from soc_agent.core.events import store_events
-from soc_agent.domain.events import (
+from vigil_investigate.core import events as event_store
+from vigil_investigate.core.events import store_events
+from vigil_investigate.domain.events import (
     AuthActivity,
     Event,
     OcsfClass,
@@ -19,8 +19,8 @@ from soc_agent.domain.events import (
     normalize_time,
     timezone_limitations,
 )
-from soc_agent.evidence import ledger
-from soc_agent.storage.tables import artifact, event, investigation
+from vigil_investigate.evidence import ledger
+from vigil_investigate.storage.tables import artifact, event, investigation
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 SHA = "b" * 64
@@ -201,7 +201,7 @@ def test_artifact_of_another_case_is_rejected(conn):
 
 def test_app_role_can_insert_but_not_change_events(conn):
     _artifact(conn)
-    conn.execute(sa.text("SET LOCAL ROLE soc_app"))
+    conn.execute(sa.text("SET LOCAL ROLE vigil_app"))
     store_events(conn, [_event(1)])
     assert conn.execute(sa.select(sa.func.count()).select_from(event)).scalar_one() >= 1
     for statement in ("UPDATE event SET raw = 'x'", "DELETE FROM event"):

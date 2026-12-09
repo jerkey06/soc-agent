@@ -629,43 +629,43 @@ Debe ofrecer:
 ### Comandos propuestos
 
 ``` bash
-soc
+vigil
 ```
 
 Inicia la interfaz interactiva.
 
 ``` bash
-soc analyze capture.pcap
+vigil analyze capture.pcap
 ```
 
 Analiza una captura de red.
 
 ``` bash
-soc investigate alert.json
+vigil investigate alert.json
 ```
 
 Investiga una alerta.
 
 ``` bash
-soc reputation 8.8.8.8
+vigil reputation 8.8.8.8
 ```
 
 Consulta la reputación de un IOC.
 
 ``` bash
-soc report INC-00142
+vigil report INC-00142
 ```
 
 Genera un reporte.
 
 ``` bash
-soc cases
+vigil cases
 ```
 
 Consulta investigaciones anteriores.
 
 ``` bash
-soc playbooks list
+vigil playbooks list
 ```
 
 Lista los procedimientos disponibles.

@@ -2,7 +2,7 @@ import hashlib
 import io
 from email.message import EmailMessage
 
-from soc_agent.tools import email
+from vigil_investigate.tools import email
 
 _ARTIFACT = "ART-1"
 _ATTACHMENT = b"Contenido inerte https://adjunto.example/omitido"

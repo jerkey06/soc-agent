@@ -1,17 +1,17 @@
-"""Prueba soc analyze y el retiro de su copia en la cola."""
+"""Prueba vigil analyze y el retiro de su copia en la cola."""
 
 import json
 
 import pytest
 from typer.testing import CliRunner
 
-from soc_agent.app import captures
-from soc_agent.cli.main import app
-from soc_agent.pcap import queue as queue_module
-from soc_agent.pcap import worker
-from soc_agent.pcap.models import CaptureAnalysis, DnsFinding
-from soc_agent.pcap.queue import CaptureResult, CaptureStatus, PcapQueue
-from soc_agent.tools import email
+from vigil_investigate.app import captures
+from vigil_investigate.cli.main import app
+from vigil_investigate.pcap import queue as queue_module
+from vigil_investigate.pcap import worker
+from vigil_investigate.pcap.models import CaptureAnalysis, DnsFinding
+from vigil_investigate.pcap.queue import CaptureResult, CaptureStatus, PcapQueue
+from vigil_investigate.tools import email
 
 runner = CliRunner()
 
@@ -40,7 +40,7 @@ def finish_on_submit(monkeypatch, queue, result):
 
 def test_analyze_shows_findings_and_json_without_database(capture, monkeypatch):
     path, queue = capture
-    monkeypatch.delenv("SOC_DATABASE_URL", raising=False)
+    monkeypatch.delenv("VIGIL_DATABASE_URL", raising=False)
     finding = DnsFinding(source_ip=None, query_name="[red].example", packets=[7])
     details = CaptureAnalysis(
         conversations=[], dns=[], http=[], tls=[], limited=["dns"], findings=[finding]
@@ -101,8 +101,8 @@ def test_missing_queue_reports_how_to_start_worker(capture):
 
 
 def test_analyze_email_locally_with_text_and_json(tmp_path, monkeypatch):
-    monkeypatch.delenv("SOC_DATABASE_URL", raising=False)
-    monkeypatch.delenv("SOC_ARTIFACT_DIR", raising=False)
+    monkeypatch.delenv("VIGIL_DATABASE_URL", raising=False)
+    monkeypatch.delenv("VIGIL_ARTIFACT_DIR", raising=False)
 
     def no_capture(_):
         pytest.fail("Analizar un correo no debe usar la cola PCAP")

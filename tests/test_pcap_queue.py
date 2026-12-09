@@ -6,9 +6,9 @@ import sys
 
 import pytest
 
-from soc_agent.pcap import queue as queue_module
-from soc_agent.pcap import worker
-from soc_agent.pcap.queue import CaptureResult, CaptureStatus, PcapQueue
+from vigil_investigate.pcap import queue as queue_module
+from vigil_investigate.pcap import worker
+from vigil_investigate.pcap.queue import CaptureResult, CaptureStatus, PcapQueue
 
 
 @pytest.fixture

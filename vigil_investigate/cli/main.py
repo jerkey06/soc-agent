@@ -1,0 +1,1134 @@
+"""Punto de entrada de `soc` y sus comandos para el analista.
+
+Todo texto que viene de archivos o herramientas se imprime con markup=False: un nombre de
+archivo como "[red]…" no debe cambiar la salida.
+"""
+
+import getpass
+import json as jsonlib
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Annotated, Literal
+
+import typer
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
+
+from vigil_investigate import observability
+from vigil_investigate.app import assets as assets_uc
+from vigil_investigate.app import attack as attack_app_uc
+from vigil_investigate.app import (
+    captures,
+    cases,
+    config,
+    emails,
+    investigations,
+    keychain,
+    models,
+    reports,
+    workspace,
+)
+from vigil_investigate.app import corrections as corrections_app
+from vigil_investigate.app import intel as intel_app
+from vigil_investigate.app import review as review_app
+from vigil_investigate.app import timeline as timeline_app
+from vigil_investigate.app import verify as verify_app
+from vigil_investigate.branding import DESCRIPTOR, NAME, TAGLINE
+from vigil_investigate.domain.models import Classification, Confidence, DataPolicy, Severity
+from vigil_investigate.settings import get_env
+
+app = typer.Typer(
+    add_completion=False,
+    help=f"{NAME} · {DESCRIPTOR}\n\n{TAGLINE}\n\nSin comando abre la sesión interactiva.",
+)
+playbooks_app = typer.Typer(help="Procedimientos de investigación disponibles.")
+app.add_typer(playbooks_app, name="playbooks")
+attack_app = typer.Typer(help="Catálogo MITRE ATT&CK versionado.")
+app.add_typer(attack_app, name="attack")
+assets_app = typer.Typer(help="Inventario de activos: criticidad para la severidad (CSV o YAML).")
+app.add_typer(assets_app, name="assets")
+secret_app = typer.Typer(help="Claves de API y otros secretos en el llavero del sistema.")
+app.add_typer(secret_app, name="secret")
+console = Console()
+
+ERRORS = (LookupError, RuntimeError, ValueError, OSError)
+
+HELP = """Comandos:
+  /nuevo            crea un caso y lo deja abierto
+  /abrir <caso>     abre un caso existente
+  /adjuntar <ruta>  añade y describe un original; analiza cabeceras y MIME si es correo
+  /estado           estado, originales, herramientas ejecutadas y evidencias
+  /politica [local|seudonimizado|remoto]
+                    muestra o cambia a qué proveedores LLM pueden ir los datos
+  /aprobar <IOC-…>  aprueba consultar fuera una URL con parámetros (intel.lookup)
+  /verificar        verifica el ledger y los originales del caso
+  /casos            lista los casos recientes
+  /ayuda            esta ayuda
+  /salir            termina (también Ctrl-D)"""
+
+
+_POLICY_NAMES = {
+    DataPolicy.LOCAL: "solo local",
+    DataPolicy.REMOTE_PSEUDONYMIZED: "remoto con seudonimización",
+    DataPolicy.REMOTE: "remoto",
+}
+_POLICY_ARGS = {
+    "local": DataPolicy.LOCAL,
+    "seudonimizado": DataPolicy.REMOTE_PSEUDONYMIZED,
+    "remote_pseudonymized": DataPolicy.REMOTE_PSEUDONYMIZED,
+    "remoto": DataPolicy.REMOTE,
+    "remote": DataPolicy.REMOTE,
+}
+
+
+def _analyst() -> str:
+    # shortcut: identidad declarada (VIGIL_ANALYST o el usuario del sistema), no autenticada;
+    # la API con token (H5-10) tendrá que verificarla.
+    return get_env("VIGIL_ANALYST") or getpass.getuser()
+
+
+def _fail(e: Exception) -> None:
+    console.print(f"[red]Error:[/red] {e}", highlight=False)
+
+
+@app.callback(invoke_without_command=True)
+def main(ctx: typer.Context) -> None:
+    """Carga la configuración e inicia la sesión interactiva por defecto."""
+    try:
+        config.load()  # antes que nada lea el entorno
+        keychain.load()  # antes de observability: así los logs también los ocultan
+        observability.configure()
+    except (ValueError, OSError) as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if ctx.invoked_subcommand is None:
+        session()
+
+
+# --- Sesión interactiva ---
+
+
+class Session:
+    def __init__(self, ws: workspace.Workspace) -> None:
+        self.ws = ws
+        self.case_id: str | None = None
+
+    def handle(self, line: str) -> bool:
+        """Ejecuta una línea. Devuelve False para terminar."""
+        command, _, arg = line.strip().partition(" ")
+        arg = arg.strip().strip("\"'")
+        if not command:
+            return True
+        if not command.startswith("/"):
+            console.print(
+                "El agente conversacional llega con H1-11. Por ahora usa los comandos (/ayuda)."
+            )
+            return True
+        if command == "/salir":
+            return False
+        handler = {
+            "/nuevo": self.new_case,
+            "/abrir": self.open_case,
+            "/adjuntar": self.attach,
+            "/estado": self.status,
+            "/politica": self.policy,
+            "/aprobar": self.approve,
+            "/verificar": self.verify,
+            "/casos": self.recent,
+            "/ayuda": lambda _: console.print(HELP, markup=False, highlight=False),
+        }.get(command)
+        if handler is None:
+            console.print(f"Comando desconocido: {command} (/ayuda)", markup=False)
+            return True
+        try:
+            handler(arg)
+        except ERRORS as e:
+            _fail(e)
+        return True
+
+    def _case(self) -> str:
+        if self.case_id is None:
+            raise LookupError("No hay un caso abierto: usa /nuevo o /abrir <caso>")
+        return self.case_id
+
+    def new_case(self, _: str) -> None:
+        with self.ws.transaction() as conn:
+            case = cases.open_case(conn, _analyst())
+        self.case_id = case.id
+        console.print(
+            f"Caso [bold]{case.id}[/bold] creado ({case.state}, "
+            f"política de datos: {_POLICY_NAMES[case.data_policy]})."
+        )
+
+    def open_case(self, arg: str) -> None:
+        if not arg:
+            raise ValueError("Uso: /abrir <caso>")
+        with self.ws.transaction() as conn:
+            st = cases.case_status(conn, arg)
+        self.case_id = st.case.id
+        console.print(f"Caso {st.case.id} abierto ({st.case.state}).", markup=False)
+
+    def attach(self, arg: str) -> None:
+        if not arg:
+            raise ValueError("Uso: /adjuntar <ruta>")
+        case_id = self._case()
+        with self.ws.transaction() as conn:
+            item = cases.add_artifact(conn, self.ws.store, case_id, Path(arg).expanduser())
+            args = {"artifact_id": item.id}
+            result = cases.run_tool(conn, self.ws.store, case_id, "artifact.describe", args)
+            mail = None
+            if (
+                Path(item.name).suffix.casefold() == ".eml"
+                or result.summary.get("detected_type") == "email"
+            ):
+                mail = cases.run_tool(conn, self.ws.store, case_id, "email.analyze", args)
+        console.print(f"Original {item.id}: {item.name} ({item.size_bytes} bytes)", markup=False)
+        console.print(f"sha256 {item.sha256}", highlight=False)
+        _show_tool("artifact.describe", result)
+        if mail is not None:
+            _show_tool("email.analyze", mail)
+
+    def status(self, _: str) -> None:
+        case_id = self._case()
+        with self.ws.transaction() as conn:
+            st = cases.case_status(conn, case_id)
+        console.print(
+            f"[bold]{st.case.id}[/bold] — {st.case.state} · "
+            f"política de datos: {_POLICY_NAMES[st.case.data_policy]}",
+            highlight=False,
+        )
+        if st.reason:
+            console.print(f"  motivo: {st.reason}", markup=False)
+        for a in st.artifacts:
+            console.print(f"  original {a.id}: {a.name} ({a.size_bytes} bytes)", markup=False)
+        for r in st.tool_runs:
+            evs = ", ".join(r.evidence_ids) or "sin evidencias"
+            console.print(f"  {r.id} {r.tool_name}: {r.status} → {evs}", markup=False)
+
+    def policy(self, arg: str) -> None:
+        case_id = self._case()
+        if not arg:
+            with self.ws.transaction() as conn:
+                st = cases.case_status(conn, case_id)
+            name = _POLICY_NAMES[st.case.data_policy]
+            console.print(f"Política de datos de {case_id}: {name}", markup=False)
+            return
+        target = _POLICY_ARGS.get(arg.lower())
+        if target is None:
+            raise ValueError("Uso: /politica [local|seudonimizado|remoto]")
+        with self.ws.transaction() as conn:
+            case = cases.set_data_policy(conn, case_id, target, _analyst())
+        console.print(f"Política de datos de {case.id}: {_POLICY_NAMES[target]}", markup=False)
+        if target is DataPolicy.REMOTE:
+            console.print(
+                "Los datos del caso pueden ir a proveedores remotos: solo datos sintéticos."
+            )
+        elif target is DataPolicy.REMOTE_PSEUDONYMIZED:
+            console.print(
+                "Usuarios, equipos, correos, IP internas y dominios internos salen con "
+                "seudónimo; el resto del texto sale tal cual: solo datos sintéticos."
+            )
+
+    def approve(self, arg: str) -> None:
+        if not arg:
+            raise ValueError("Uso: /aprobar <IOC-…>")
+        case_id = self._case()
+        with self.ws.transaction() as conn:
+            value = cases.approve_intel_lookup(conn, case_id, arg.strip(), _analyst())
+        console.print(f"Aprobada la consulta externa de {arg.strip()}: {value}", markup=False)
+
+    def verify(self, _: str) -> None:
+        case_id = self._case()
+        with self.ws.transaction() as conn:
+            report = verify_app.verify_case(conn, self.ws.store, case_id)
+        _show_report(report)
+
+    def recent(self, _: str) -> None:
+        with self.ws.transaction() as conn:
+            items = cases.list_cases(conn)
+        _show_cases(items)
+
+
+def session() -> None:
+    try:
+        ws = workspace.Workspace.from_env()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    s = Session(ws)
+    console.print(f"{NAME} — sesión interactiva. /ayuda lista los comandos.")
+    console.print(TAGLINE, style="dim", markup=False)
+    try:
+        while True:
+            try:
+                line = console.input("[bold]soc>[/bold] ")
+            except (EOFError, KeyboardInterrupt):
+                console.print()
+                break
+            if not s.handle(line):
+                break
+    finally:
+        ws.close()
+
+
+def _show_tool(name: str, r) -> None:
+    color = "green" if r.status == "ok" else "yellow" if r.tool_run_id else "red"
+    run = r.tool_run_id or "rechazada"
+    console.print(f"[{color}]●[/{color}] {name} → {r.status} ({run})", highlight=False)
+    for key, value in r.summary.items():
+        console.print(f"    {key}: {value}", markup=False)
+    for ev in r.evidence_ids:
+        console.print(f"    evidencia {ev}", markup=False)
+    for lim in r.limitations:
+        console.print(f"    ⚠ {lim}", markup=False)
+
+
+def _show_report(report: verify_app.VerifyReport) -> None:
+    if report.ok:
+        console.print(
+            f"[green]✓[/green] {report.case_id}: íntegro "
+            f"({report.ledger_entries} entradas del ledger, {report.artifacts} artefactos)",
+            highlight=False,
+        )
+        if report.signed_by:
+            console.print(f"  versión final firmada con {report.signed_by}", markup=False)
+    else:
+        console.print(f"[red]✗[/red] {report.case_id}: {len(report.problems)} problema(s)")
+        for p in report.problems:
+            console.print(f"  - {p}", markup=False)
+
+
+def _show_cases(items: list) -> None:
+    if not items:
+        console.print("No hay casos.")
+        return
+    table = Table("Caso", "Estado", "Analista", "Creado", "Actualizado")
+    for c in items:
+        table.add_row(
+            c.id,
+            c.state.value,
+            Text(c.analyst or "—"),  # viene del entorno: sin markup
+            f"{c.created_at:%Y-%m-%d %H:%M}",
+            f"{c.updated_at:%Y-%m-%d %H:%M}",
+        )
+    console.print(table)
+
+
+# --- Comandos ---
+
+
+@app.command("cases")
+def cases_cmd(
+    limit: Annotated[int, typer.Option(min=1, help="Número máximo de casos")] = 50,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Lista los casos, del más reciente al más antiguo."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                items = cases.list_cases(conn, limit)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        typer.echo("[" + ",".join(c.model_dump_json() for c in items) + "]")
+    else:
+        _show_cases(items)
+
+
+@app.command()
+def verify(
+    case_id: Annotated[str, typer.Argument(help="ID del caso, p. ej. INC-00142")],
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Verifica la cadena del ledger y los hashes de los originales del caso."""
+    try:
+        report = verify_app.verify(case_id)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(report.model_dump_json(indent=2))
+    else:
+        _show_report(report)
+    raise typer.Exit(0 if report.ok else 1)
+
+
+_CAPTURE_ERRORS = {
+    "invalid_capture": "Captura inválida o truncada. Se esperaba PCAP o PCAPNG.",
+    "too_large": "La captura supera el límite de 500 MB.",
+    "packet_limit": "La captura supera el límite de un millón de paquetes.",
+    "output_limit": "La salida del análisis supera el límite.",
+    "timeout": "TShark agotó el tiempo de procesamiento.",
+    "failed": "El ejecutor aislado no pudo completar el análisis.",
+}
+
+_FINDING_NAMES = {
+    "beaconing": "Actividad periódica",
+    "anomalous_dns": "Consulta DNS anómala",
+    "unusual_port": "Puerto de destino inusual",
+    "outbound_volume": "Volumen de salida",
+}
+
+
+def _analyze_email(path: Path, json: bool) -> None:
+    try:
+        result = emails.analyze(path)
+    except ERRORS as e:
+        typer.echo(f"Error al analizar el correo. {e}", err=True)
+        raise typer.Exit(2) from None
+
+    data = result.data
+    if json:
+        typer.echo(
+            jsonlib.dumps(
+                {
+                    "status": result.status,
+                    "analysis": data.model_dump(mode="json") if data is not None else None,
+                    "limitations": result.limitations,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    if data is None:
+        if not json:
+            for line in result.limitations:
+                typer.echo(line, err=True)
+        raise typer.Exit(1)
+    if json:
+        return
+
+    console.print(
+        f"Correo · {len(data.headers)} cabeceras · {len(data.urls)} URLs · "
+        f"{len(data.attachments)} adjuntos",
+        markup=False,
+    )
+    console.print("Autenticación declarada, sin verificación.", markup=False)
+    for claim in data.authentication_claims:
+        console.print(f"{claim.method.upper()} {claim.result} · {claim.source_ref}", markup=False)
+    for item in data.sender_mismatches:
+        refs = ", ".join(item.source_refs)
+        console.print(
+            f"Dominios distintos · {item.from_domain} → {item.compared_domain} · {refs}",
+            markup=False,
+        )
+    for line in data.limitations:
+        console.print(line, markup=False)
+
+
+@app.command()
+def analyze(
+    path: Annotated[
+        Path, typer.Argument(help="Ruta de una captura PCAP, PCAPNG o correo .eml", dir_okay=False)
+    ],
+    json: Annotated[bool, typer.Option("--json", help="Análisis completo en JSON")] = False,
+) -> None:
+    """Analiza un correo local o una captura con TShark aislado."""
+    if path.suffix.casefold() == ".eml":
+        _analyze_email(path, json)
+        return
+
+    try:
+        result = captures.analyze(path)
+    except ERRORS as e:
+        typer.echo(f"Error al analizar la captura. {e}", err=True)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(jsonlib.dumps(result.document(), ensure_ascii=False, indent=2))
+
+    analysis = result.analysis
+    if analysis is None:
+        if not json:
+            typer.echo(_CAPTURE_ERRORS[result.status], err=True)
+        raise typer.Exit(1)
+    if json:
+        return
+
+    console.print(
+        f"{result.packets} paquetes · {len(analysis.conversations)} conversaciones · "
+        f"{len(analysis.dns)} DNS · {len(analysis.http)} HTTP · {len(analysis.tls)} TLS",
+        markup=False,
+    )
+    console.print("Contenido cifrado no inspeccionado.", markup=False)
+    if analysis.limited:
+        console.print("Se alcanzaron límites en " + ", ".join(analysis.limited), markup=False)
+    if not analysis.findings:
+        console.print("Sin indicios en el tráfico observado.", markup=False)
+        return
+
+    table = Table("Indicio", "Detalle", "Tramas")
+    for item in analysis.findings:
+        if item.kind == "anomalous_dns":
+            detail = item.query_name
+        else:
+            detail = f"{item.source_ip} → {item.destination_ip}"
+            if item.kind in ("beaconing", "unusual_port"):
+                detail += f" · {item.transport.upper()}/{item.destination_port}"
+            if item.kind == "beaconing":
+                detail += f" · cada {item.period_ms} ms"
+            if item.kind == "outbound_volume":
+                detail += f" · {item.bytes_out} bytes"
+        table.add_row(_FINDING_NAMES[item.kind], Text(detail), ", ".join(map(str, item.packets)))
+    console.print(table)
+
+
+@app.command()
+def investigate(
+    alert_path: Annotated[
+        Path, typer.Argument(help="Alerta JSON", exists=True, dir_okay=False, readable=True)
+    ],
+    log: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--log",
+            help="Log Linux, Windows (.evtx o .xml), web Common/Combined, "
+            "aplicaciones JSON/CSV o Wazuh JSON. Se puede repetir.",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+        ),
+    ] = None,
+    artifact: Annotated[
+        Path | None,
+        typer.Option(
+            "--artifact",
+            help="Captura PCAP/PCAPNG o correo .eml del caso.",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+        ),
+    ] = None,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Crea un caso local y ejecuta el playbook de la alerta con los archivos indicados."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                result = investigations.investigate_alert(
+                    conn, ws.store, alert_path, log or (), _analyst(), artifact_path=artifact
+                )
+        finally:
+            ws.close()
+    except ERRORS as e:
+        typer.echo(f"Error al investigar la alerta. {e}", err=True)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(result.model_dump_json(indent=2))
+        return
+    case = result.case
+    console.print(f"Caso {case.id} · {case.state}", markup=False)
+    if case.classification is not None:
+        console.print(f"Clasificación {case.classification}", markup=False)
+    for run in result.tool_runs:
+        refs = ", ".join(run.evidence_ids) or "sin evidencias"
+        console.print(f"{run.tool_name} · {run.status} · {refs}", markup=False)
+    for gap in result.telemetry_gaps:
+        fields = f" ({', '.join(gap.fields)})" if gap.fields else ""
+        console.print(f"{gap.message}{fields}", markup=False)
+    for reason in result.escalation_reasons:
+        console.print(f"Escalamiento recomendado · {reason}", markup=False)
+
+
+@app.command()
+def report(
+    case_id: Annotated[str, typer.Argument(help="ID del caso")],
+    report_format: Annotated[
+        Literal["json", "pdf", "docx"], typer.Option("--format", help="Formato del informe")
+    ] = "json",
+    language: Annotated[
+        Literal["es", "en"], typer.Option("--language", help="Idioma del informe")
+    ] = "es",
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Ruta de salida", dir_okay=False)
+    ] = None,
+    template: Annotated[
+        Path | None, typer.Option("--template", help="Plantilla institucional DOCX", dir_okay=False)
+    ] = None,
+) -> None:
+    """Valida y exporta el borrador del informe."""
+    try:
+        if template is not None:
+            if report_format != "docx":
+                raise ValueError("--template requiere --format docx")
+            if (
+                output is not None
+                and output.expanduser().resolve() == template.expanduser().resolve()
+            ):
+                raise ValueError("La salida debe ser distinta de la plantilla DOCX")
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                if report_format == "docx":
+                    data = reports.export_incident_report_docx(
+                        conn, case_id, language=language, template=template
+                    )
+                elif report_format == "pdf":
+                    data = reports.export_incident_report_pdf(conn, case_id, language=language)
+                else:
+                    data = reports.export_incident_report_json(conn, case_id, language=language)
+        finally:
+            ws.close()
+        if output is not None:
+            target = output.expanduser()
+            with TemporaryDirectory(dir=target.parent) as directory:
+                staged = Path(directory) / "report"
+                staged.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+                staged.replace(target)
+        else:
+            typer.echo(data, nl=False)
+    except ERRORS as e:
+        typer.echo(f"Error al exportar el informe. {e}", err=True)
+        raise typer.Exit(2) from None
+
+
+@attack_app.command("load")
+def attack_load(
+    path: Annotated[
+        Path, typer.Argument(help="Bundle STIX oficial, p. ej. enterprise-attack-20.1.json")
+    ],
+    version: Annotated[
+        str | None, typer.Option(help="Versión, solo si el bundle no la declara")
+    ] = None,
+) -> None:
+    """Carga un catálogo ATT&CK. Una versión cargada no se reemplaza."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                catalog, new = attack_app_uc.load_catalog(conn, path.expanduser(), version)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    retired = sum(t.deprecated or t.revoked for t in catalog.techniques)
+    state = "cargado" if new else "ya estaba cargado"
+    console.print(
+        f"{catalog.name} {catalog.version} {state}: {len(catalog.techniques)} técnicas "
+        f"({retired} obsoletas o revocadas), {len(catalog.tactics)} tácticas.",
+        markup=False,
+    )
+    console.print(f"sha256 {catalog.sha256}", highlight=False)
+
+
+@attack_app.command("list")
+def attack_list() -> None:
+    """Versiones de ATT&CK cargadas; los casos nuevos fijan la más reciente."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                loaded = attack_app_uc.versions(conn)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(
+        ", ".join(loaded) if loaded else "No hay catálogos cargados: usa vigil attack load"
+    )
+
+
+@assets_app.command("import")
+def assets_import(
+    path: Annotated[Path, typer.Argument(help="Inventario .csv, .yaml o .yml", dir_okay=False)],
+) -> None:
+    """Importa o actualiza activos por nombre de equipo. Los casos anteriores no cambian."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                new, updated = assets_uc.import_inventory(conn, path)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(f"Inventario importado: {new} activos nuevos, {updated} actualizados.")
+
+
+@assets_app.command("list")
+def assets_list(
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Lista el inventario de activos."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                items = assets_uc.list_assets(conn)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        typer.echo("[" + ",".join(a.model_dump_json() for a in items) + "]")
+        return
+    if not items:
+        console.print("No hay activos: usa vigil assets import <archivo>")
+        return
+    table = Table("Equipo", "Criticidad", "IP", "Función", "Propietario", "Expuesto")
+    for a in items:
+        table.add_row(
+            Text(a.hostname),  # viene de un archivo: sin markup
+            a.criticality.value,
+            str(a.ip or "—"),
+            Text(a.function or "—"),
+            Text(a.owner or "—"),
+            "sí" if a.internet_exposed else "no",
+        )
+    console.print(table)
+
+
+@attack_app.command("telemetry")
+def attack_telemetry(
+    case_id: Annotated[str, typer.Argument(help="ID del caso")],
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Sugiere la telemetría que falta para detectar las técnicas mapeadas en el caso."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                suggestions, limitations = attack_app_uc.missing_telemetry(conn, case_id)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        data = {"suggestions": [s.model_dump() for s in suggestions], "limitations": limitations}
+        typer.echo(jsonlib.dumps(data, indent=2, ensure_ascii=False))
+        return
+    if not suggestions and not limitations:
+        console.print(
+            "Sin sugerencias: no hay técnicas mapeadas o su telemetría ya está en el caso."
+        )
+    if suggestions:
+        table = Table("Técnica", "Data component", "Fuentes de registro", "Plataformas")
+        for s in suggestions:
+            table.add_row(
+                s.technique_id,
+                Text(s.data_component),
+                Text("\n".join(s.log_sources)),
+                Text(", ".join(s.platforms) or "—"),
+            )
+        console.print(table)
+    for line in limitations:
+        console.print(line, markup=False)
+
+
+@playbooks_app.command("list")
+def playbooks_list(
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Lista los playbooks incluidos con su versión."""
+    installed = investigations.list_playbooks()
+    if json:
+        typer.echo(jsonlib.dumps([{"id": name, "version": version} for name, version in installed]))
+        return
+    for name, version in installed:
+        typer.echo(f"{name} · v{version}")
+
+
+@app.command()
+def timeline(
+    case_id: Annotated[str, typer.Argument(help="ID del caso")],
+    limit: Annotated[int, typer.Option(min=1, max=100, help="Eventos por página")] = 50,
+    cursor: Annotated[
+        str | None, typer.Option(help="Objeto JSON next_cursor de la página anterior")
+    ] = None,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Muestra los eventos del caso por hora UTC y conserva la hora de cada fuente."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                page = timeline_app.case_timeline(conn, case_id, limit=limit, cursor=cursor)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(page.model_dump_json(indent=2))
+        return
+    if not page.events:
+        console.print("No hay eventos en esta página del caso.")
+        return
+
+    table = Table("Hora UTC", "Hora original", "Zona", "Equipo", "Usuario", "Resultado", "Origen")
+    for item in page.events:
+        table.add_row(
+            item.time_utc.isoformat(),
+            Text(item.time_original),
+            item.tz_source.value,
+            Text(item.host or "—"),
+            Text(item.user or "—"),
+            {0: "Desconocido", 1: "Éxito", 2: "Fallo", 99: "Otro"}.get(item.status_id, "—"),
+            Text(f"{item.artifact_id} · {item.source_ref} ({item.parser})"),
+        )
+    console.print(table)
+    if any(item.tz_source == "assumed" for item in page.events):
+        console.print("Zona desconocida en algunos registros. Se supuso UTC al normalizarlos.")
+    for warning in page.warnings:
+        console.print(f"Advertencia · {warning.detail}", markup=False)
+    if page.next_cursor is not None:
+        console.print("Cursor para la página siguiente")
+        console.print(page.next_cursor.model_dump_json(), markup=False)
+
+
+_STATUS = {
+    "corroborated": "malicioso corroborado",
+    "suspicious": "sospechoso (una sola fuente)",
+    "no_detections": "sin detecciones",
+    "unknown": "desconocido",
+    "unverified": "no verificado",
+}
+
+
+@app.command()
+def reputation(
+    ioc: Annotated[str, typer.Argument(help="IP, dominio, URL, hash o correo (admite hxxp, [.])")],
+    permitir_parametros: Annotated[
+        bool,
+        typer.Option(
+            "--permitir-parametros", help="Aprueba enviar una URL con parámetros o fragmento"
+        ),
+    ] = False,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Consulta la reputación de un IOC en los proveedores de VIGIL_INTEL_PROVIDERS."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                result = intel_app.check_reputation(conn, ioc, permitir_parametros)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(result.model_dump_json(indent=2))
+        return
+    console.print(f"{result.ioc_kind} {result.ioc_value}", markup=False, highlight=False)
+    table = Table("Proveedor", "Veredicto", "Detecciones", "Referencia")
+    for v in result.providers:
+        hits = (
+            "—" if v.detections is None else f"{v.detections}" + (f"/{v.total}" if v.total else "")
+        )
+        table.add_row(
+            v.provider + (" (caché)" if v.cached else ""),
+            v.verdict.value,
+            hits,
+            Text(v.reference or v.error or "—"),
+        )
+    console.print(table)
+    console.print(f"Estado agregado: [bold]{_STATUS[result.status]}[/bold]", highlight=False)
+    for line in (*result.discrepancies, *result.limitations):
+        console.print(line, markup=False, highlight=False)
+
+
+@app.command()
+def api(
+    host: Annotated[
+        str, typer.Option(help="Solo loopback: 127.0.0.1, ::1 o localhost")
+    ] = "127.0.0.1",
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 8765,
+) -> None:
+    """Levanta la API local (/api/v1) con token Bearer (VIGIL_API_TOKEN, 32 caracteres o más)."""
+    from vigil_investigate.api import server  # FastAPI solo se importa si se usa
+
+    try:
+        server.check_loopback(host)
+        console.print(f"API en http://{host}:{port}/api/v1 (Ctrl+C para detener)", markup=False)
+        server.serve(host, port)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+
+@app.command()
+def llm(
+    text: Annotated[str, typer.Argument(help="Mensaje para el modelo (solo datos sintéticos)")],
+    model: Annotated[
+        str | None, typer.Option(help="ID del modelo, p. ej. openai/gpt-4o-mini")
+    ] = None,
+    system: Annotated[str | None, typer.Option(help="Mensaje de sistema")] = None,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Prueba un modelo con un mensaje, fuera de cualquier caso. Usa VIGIL_LLM_MODEL por defecto."""
+    try:
+        response = models.try_model(text, model, system)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        typer.echo(response.model_dump_json(indent=2))
+        return
+    console.print(response.content or "(sin texto)", markup=False, highlight=False)
+    u = response.usage
+    cost = (
+        "costo desconocido" if u.cost_micro is None else f"{u.cost_micro / 1_000_000:.6f} créditos"
+    )
+    via = f" vía {response.upstream_provider}" if response.upstream_provider else ""
+    # Text y no markup: el nombre del modelo y del proveedor vienen de la respuesta.
+    console.print(
+        Text(
+            f"{response.provider}/{response.model}{via} · {u.input_tokens} + "
+            f"{u.output_tokens} tokens · {cost}",
+            style="dim",
+        ),
+        highlight=False,
+    )
+
+
+def _show_corrections(records: list[corrections_app.CorrectionRecord]) -> None:
+    if not records:
+        console.print("No hay correcciones registradas.")
+        return
+    table = Table("Caso", "Fecha", "Analista", "Regla", "Cambios", "Justificación")
+    for r in records:
+        changes = "\n".join(
+            f"{field}: {c.before or '—'} → {c.after}" for field, c in r.changes.items()
+        )
+        table.add_row(
+            r.case_id,
+            f"{r.created_at:%Y-%m-%d %H:%M}",
+            Text(r.analyst),  # texto del analista: sin markup
+            Text(r.rule),
+            Text(changes),
+            Text(r.reason),
+        )
+    console.print(table)
+    repeated = [p for p in corrections_app.patterns(records) if p.count > 1]
+    if repeated:
+        console.print("Patrones recurrentes (solo consulta; no cambian reglas ni políticas):")
+        for p in repeated:
+            console.print(
+                f"  {p.count}× {p.rule} · {p.field}: {p.change.before or '—'} → "
+                f"{p.change.after} ({', '.join(p.cases)})",
+                markup=False,
+            )
+
+
+@app.command()
+def corrections(
+    rule: Annotated[str | None, typer.Option("--regla", "--rule", help="Solo esta regla")] = None,
+    analyst: Annotated[
+        str | None, typer.Option("--analista", "--analyst", help="Solo este analista")
+    ] = None,
+    case_id: Annotated[str | None, typer.Option("--caso", "--case", help="Solo este caso")] = None,
+    limit: Annotated[int, typer.Option(min=1, help="Número máximo de correcciones")] = 200,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Consulta las correcciones de los analistas: regla corregida, cambios y justificación."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                records = corrections_app.list_corrections(
+                    conn, rule=rule, analyst=analyst, case_id=case_id, limit=limit
+                )
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        typer.echo(
+            '{"corrections":['
+            + ",".join(r.model_dump_json() for r in records)
+            + '],"patterns":['
+            + ",".join(p.model_dump_json() for p in corrections_app.patterns(records))
+            + "]}"
+        )
+    else:
+        _show_corrections(records)
+
+
+_REVIEW_STATE = {
+    "CERRADA": "aprobado y cerrado",
+    "ESCALADA": "escalado",
+    "RECOLECTANDO": "devuelto a investigación",
+}
+
+
+def _show_review(view: review_app.ReviewView) -> None:
+    case, a = view.case, view.assessment
+    console.print(f"Caso {case.id} · {case.state}", markup=False)
+    if a is None:
+        console.print("Sin evaluación registrada.")
+    else:
+        severity = a.severity or "sin severidad"
+        console.print(
+            f"Clasificación {a.classification} · confianza {a.confidence} · {severity}",
+            markup=False,
+        )
+        console.print(f"Regla {a.rule}: {a.reason}", markup=False)
+        for item in a.limitations:
+            console.print(f"Limitación · {item}", markup=False)
+    if view.corrections:
+        console.print(f"Correcciones del analista: {view.corrections}")
+    for reason in view.escalation_reasons:
+        console.print(f"Escalamiento recomendado · {reason}", markup=False)
+    for issue in view.report_issues:
+        console.print(f"Bloquea la aprobación · {issue}", markup=False)
+    for warning in view.report_warnings:
+        console.print(f"Advertencia · {warning.detail}", markup=False)
+
+
+@app.command()
+def review(
+    case_id: Annotated[str, typer.Argument(help="ID del caso")],
+    approve: Annotated[
+        bool, typer.Option("--aprobar", "--approve", help="Aprueba el informe y cierra el caso")
+    ] = False,
+    escalate: Annotated[
+        bool,
+        typer.Option("--escalar", "--escalate", help="Aprueba y escala el caso (con --motivo)"),
+    ] = False,
+    more: Annotated[
+        str | None,
+        typer.Option("--mas", "--more", help="Pide más investigación, con el motivo"),
+    ] = None,
+    classification: Annotated[
+        Classification | None,
+        typer.Option("--clasificacion", "--classification", help="Corrige la clasificación"),
+    ] = None,
+    confidence: Annotated[
+        Confidence | None, typer.Option("--confianza", "--confidence", help="Corrige la confianza")
+    ] = None,
+    severity: Annotated[
+        Severity | None, typer.Option("--severidad", "--severity", help="Corrige la severidad")
+    ] = None,
+    reason: Annotated[
+        str | None,
+        typer.Option("--motivo", "--reason", help="Justificación de la corrección o del escalado"),
+    ] = None,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Revisa un caso analizado: corrige la evaluación, aprueba, escala o pide más investigación.
+
+    Sin opciones solo muestra el resumen. Queda en human_action y en el ledger.
+    """
+    decisions = [
+        d for d, on in (("approve", approve), ("escalate", escalate), ("more", more)) if on
+    ]
+    correcting = any(v is not None for v in (classification, confidence, severity))
+    try:
+        if len(decisions) > 1:
+            raise ValueError("Elige una sola decisión: --aprobar, --escalar o --mas")
+        correction = (
+            review_app.Correction(
+                classification=classification,
+                confidence=confidence,
+                severity=severity,
+                reason=reason or "",
+            )
+            if correcting
+            else None
+        )
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                if correction is not None:
+                    review_app.correct_case(conn, case_id, _analyst(), correction)
+                if decisions:
+                    note = more if decisions[0] == "more" else reason
+                    review_app.decide_case(conn, case_id, _analyst(), decisions[0], note)
+                view = review_app.review_summary(conn, case_id)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        typer.echo(f"Error al revisar el caso. {e}", err=True)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(view.model_dump_json(indent=2))
+        return
+    if correction is not None:
+        console.print("Evaluación corregida.")
+    if decisions:
+        console.print(f"Caso {_REVIEW_STATE.get(view.case.state, view.case.state)}.", markup=False)
+    _show_review(view)
+
+
+@app.command()
+def keygen(
+    path: Annotated[
+        Path,
+        typer.Argument(
+            help="Ruta de la clave privada; la pública queda en <ruta>.pub", dir_okay=False
+        ),
+    ],
+) -> None:
+    """Crea la clave Ed25519 que firma los casos aprobados. Guárdala fuera de la base."""
+    try:
+        fingerprint = verify_app.generate_signing_key(path)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(f"Clave de firma creada: {path} (pública: {path}.pub)", markup=False)
+    console.print(f"Huella {fingerprint}", markup=False)
+    console.print(
+        "Para aprobar casos: VIGIL_SIGNING_KEY=<ruta>. Para verificarlos sin la privada: "
+        "VIGIL_SIGNING_PUBLIC_KEY=<ruta>.pub",
+        markup=False,
+    )
+
+
+_SECRET_NAME = typer.Argument(help="Variable, p. ej. OPENROUTER_API_KEY", show_default=False)
+
+
+@secret_app.command("set")
+def secret_set(name: Annotated[str, _SECRET_NAME]) -> None:
+    """Guarda un secreto; el valor se pide sin mostrarlo o se lee de stdin, nunca como argumento."""
+    try:
+        keychain.check_name(name)
+        # Con tubería (scripts), una línea de stdin: getpass lee la consola y se quedaría esperando.
+        tty = sys.stdin.isatty()
+        value = typer.prompt(name, hide_input=True) if tty else sys.stdin.readline().strip()
+        where = keychain.store(name, value)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(f"{name} guardado en el {where}.", markup=False)
+
+
+@secret_app.command("delete")
+def secret_delete(name: Annotated[str, _SECRET_NAME]) -> None:
+    """Borra un secreto del llavero y del archivo de respaldo."""
+    try:
+        removed = keychain.remove(name)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(
+        f"{name} borrado del {' y del '.join(removed)}."
+        if removed
+        else f"{name} no estaba guardado.",
+        markup=False,
+    )
+
+
+@secret_app.command("list")
+def secret_list() -> None:
+    """De dónde sale cada secreto (entorno, llavero o archivo), sin mostrar su valor."""
+    for name, source in keychain.sources().items():
+        console.print(f"{name:24} {source}", markup=False)

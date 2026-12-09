@@ -5,10 +5,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.core.intel import reputation
-from soc_agent.domain.intel import IntelStatus, IntelVerdict, ProviderVerdict, aggregate
-from soc_agent.storage.tables import intel_result
-from soc_agent.tools.ioc import Ioc, ioc_id
+from vigil_investigate.core.intel import reputation
+from vigil_investigate.domain.intel import IntelStatus, IntelVerdict, ProviderVerdict, aggregate
+from vigil_investigate.storage.tables import intel_result
+from vigil_investigate.tools.ioc import Ioc, ioc_id
 
 T0 = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 IP = "198.51.100.7"

@@ -4,13 +4,13 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 from typer.testing import CliRunner
 
-from soc_agent.app import models
-from soc_agent.cli import main as cli_main
-from soc_agent.cli.main import app
-from soc_agent.core.model_calls import call_model
-from soc_agent.evidence import ledger
-from soc_agent.llm import provider_from_env
-from soc_agent.llm.base import (
+from vigil_investigate.app import models
+from vigil_investigate.cli import main as cli_main
+from vigil_investigate.cli.main import app
+from vigil_investigate.core.model_calls import call_model
+from vigil_investigate.evidence import ledger
+from vigil_investigate.llm import provider_from_env
+from vigil_investigate.llm.base import (
     LLMError,
     LLMOutputError,
     LLMResponse,
@@ -20,8 +20,8 @@ from soc_agent.llm.base import (
     Usage,
     request_key,
 )
-from soc_agent.llm.openrouter import OpenRouterProvider
-from soc_agent.llm.recorded import RecordingProvider, ReplayProvider
+from vigil_investigate.llm.openrouter import OpenRouterProvider
+from vigil_investigate.llm.recorded import RecordingProvider, ReplayProvider
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 # Valor ficticio. Ni "key" ni "token" en el nombre: el escáner de secretos de la CI
@@ -209,18 +209,18 @@ def test_repr_hides_key():
 
 
 def test_provider_from_env(monkeypatch):
-    monkeypatch.delenv("SOC_LLM_PROVIDER", raising=False)
-    monkeypatch.delenv("SOC_LLM_MODEL", raising=False)
+    monkeypatch.delenv("VIGIL_LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("VIGIL_LLM_MODEL", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    with pytest.raises(LLMError, match="SOC_LLM_MODEL"):
+    with pytest.raises(LLMError, match="VIGIL_LLM_MODEL"):
         provider_from_env()
     with pytest.raises(LLMError, match="OPENROUTER_API_KEY"):
         provider_from_env("anthropic/claude-sonnet-4")
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE)
-    monkeypatch.setenv("SOC_LLM_MODEL", "openai/gpt-4o-mini")
+    monkeypatch.setenv("VIGIL_LLM_MODEL", "openai/gpt-4o-mini")
     assert provider_from_env().model == "openai/gpt-4o-mini"
     assert provider_from_env("google/gemini-2.5-flash").model == "google/gemini-2.5-flash"
-    monkeypatch.setenv("SOC_LLM_PROVIDER", "otro")
+    monkeypatch.setenv("VIGIL_LLM_PROVIDER", "otro")
     with pytest.raises(LLMError, match="no soportado"):
         provider_from_env()
 

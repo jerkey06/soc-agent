@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from soc_agent.reporting.models import IncidentReport
+from vigil_investigate.reporting.models import IncidentReport
 
 _NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
 SUSPICIOUS_TEXT = 'Muestra literal <a href="https://link.example/">enlace</a> & evidencia ágil.'
