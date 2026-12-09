@@ -98,6 +98,18 @@ def test_request_shape_with_tools_and_history():
     assert body["tools"][0] == {"type": "function", "function": DESCRIBE.model_dump()}
     assert body["provider"] == {"require_parameters": True}
     assert "response_format" not in body
+    assert "max_tokens" not in body
+    assert "temperature" not in body
+
+
+def test_provider_sends_configured_decoding_parameters():
+    post = FakePost(body=_ok({"role": "assistant", "content": "hola"}))
+    provider = OpenRouterProvider(
+        FAKE, "openai/gpt-4o-mini", max_tokens=96, temperature=0, post=post
+    )
+    provider.complete([Message(role="user", content="hola")])
+    body = post.calls[0][2]
+    assert body["max_tokens"] == 96 and body["temperature"] == 0
 
 
 def test_parses_text_usage_cost_and_upstream():

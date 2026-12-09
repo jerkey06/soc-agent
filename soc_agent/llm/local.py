@@ -34,11 +34,21 @@ class LocalProvider(OpenRouterProvider):
         url: str = DEFAULT_URL,
         api_key: str | None = None,
         timeout_s: float = 300,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
         post: Post = _urllib_post,
     ) -> None:
         if urlsplit(url).scheme not in ("http", "https"):
             raise ValueError("SOC_LOCAL_LLM_URL debe ser una URL http(s)")
-        super().__init__(api_key or "", model, timeout_s=timeout_s, post=post, url=url)
+        super().__init__(
+            api_key or "",
+            model,
+            timeout_s=timeout_s,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            post=post,
+            url=url,
+        )
         # shortcut: un servidor en otra máquina (o un servicio de Docker por nombre) cuenta
         # como remoto; si hace falta, que el analista lo declare con una lista de hosts.
         self.remote = not is_loopback(url)
