@@ -7,22 +7,10 @@ from typer.testing import CliRunner
 from vigil_investigate.app import config
 from vigil_investigate.app import setup as setup_app
 from vigil_investigate.cli.main import app
-from vigil_investigate.settings import legacy_name
 from vigil_investigate.tools import intel as intel_tools
 from vigil_investigate.tools.intel import ProviderError
 
 MODELS = {"data": [{"id": "openai/gpt-4o-mini"}, {"id": "openai/gpt-4o"}, {"id": "x/otro"}]}
-
-
-@pytest.fixture
-def cfg(tmp_path, monkeypatch):
-    """config.toml vacío en tmp_path y ninguna variable de configuración ni secreto definidos."""
-    for var in [*config.KEYS.values(), *config.SECRETS]:
-        monkeypatch.delenv(var, raising=False)
-        monkeypatch.delenv(legacy_name(var), raising=False)
-    path = tmp_path / "config.toml"
-    monkeypatch.setenv("VIGIL_CONFIG_FILE", str(path))
-    return path
 
 
 @pytest.fixture

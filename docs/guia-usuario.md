@@ -161,6 +161,25 @@ vigil init --yes --from-file equipo.toml --analyst ana --language en
 vigil init --provider local --model llama3.1:8b --data-policy local
 ```
 
+### Cambiar un ajuste después
+
+```bash
+vigil config list                       # cada ajuste, de dónde sale y su valor
+vigil config get llm.model
+vigil config set llm.model openai/gpt-4o
+vigil config set general.internal_domains "acme.local, corp.acme.com"   # listas con comas
+vigil config edit                       # abre config.toml y lo valida al cerrar
+```
+
+`set` comprueba la clave y el valor igual que al arrancar y guarda en el [archivo de
+configuración](#archivo-de-configuración). Si una variable de entorno con valor tapa ese ajuste,
+lo avisa: el archivo cambia, pero sigue mandando la variable. `edit` usa `$VISUAL` o `$EDITOR`, o el
+Bloc de notas en Windows y `vi` en el resto; si el archivo queda mal, lo dice al salir. Los
+secretos no pasan por aquí: van con `vigil secret set`.
+
+En la sesión interactiva, `/config` hace lo mismo que `list`, `get` y `set`
+(`/config llm.model openai/gpt-4o`), y el cambio vale enseguida, sin reiniciar la sesión.
+
 ### Archivo de configuración
 
 Los ajustes que no son secretos también pueden ir en un archivo TOML, para no repetir las
@@ -314,7 +333,7 @@ desde su versión final firmada.
 ## 4. Sesión interactiva
 
 `vigil` sin argumentos abre una sesión sobre un caso, con comandos como `/nuevo`, `/abrir <caso>` y
-`/politica local|seudonimizado|remoto`; `/ayuda` los lista. La conversación libre con el modelo
+`/politica local|seudonimizado|remoto`, y `/config` para ver o cambiar ajustes; `/ayuda` los lista. La conversación libre con el modelo
 todavía no está en la CLI. Cuando un modelo interviene, solo propone herramientas y
 afirmaciones: la aplicación valida cada una contra la evidencia antes de aceptarla, con un
 límite de llamadas y de tokens.

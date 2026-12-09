@@ -56,6 +56,10 @@ SECRETS = (
 )
 
 
+# Variables que rellenó load() desde el archivo (para saber el origen de cada valor).
+loaded: set[str] = set()
+
+
 def config_path(environ: MutableMapping[str, str] = os.environ) -> Path:
     """VIGIL_CONFIG_FILE, o config.toml en la carpeta de configuración del sistema."""
     if explicit := get_env("VIGIL_CONFIG_FILE", environ=environ):
@@ -102,6 +106,16 @@ def _as_env(key: str, value: object, path: Path) -> str:
     raise ValueError(f"{path}: {key} debe ser {expected}, no {value!r}")
 
 
+def check_key(key: str, where: str = "") -> None:
+    if key in KEYS:
+        return
+    if any(s in key.upper().replace(".", "_") for s in ("KEY", "TOKEN", "PASSWORD", "URL")):
+        hint = f" Los secretos van en vigil secret set o en el entorno: {', '.join(SECRETS)}."
+    else:
+        hint = f" Claves válidas: {', '.join(KEYS)}."
+    raise ValueError(f"{where}clave desconocida {key}.{hint}")
+
+
 def read(path: Path) -> dict[str, object]:
     """Lee y valida el archivo; devuelve sección.clave → valor tal como está en el TOML."""
     try:
@@ -110,14 +124,7 @@ def read(path: Path) -> dict[str, object]:
         raise ValueError(f"{path}: TOML no válido: {e}") from None
     flat = _flatten(data, path)
     for key, value in flat.items():
-        if key not in KEYS:
-            if any(s in key.upper().replace(".", "_") for s in ("KEY", "TOKEN", "PASSWORD", "URL")):
-                hint = (
-                    f" Los secretos van en vigil secret set o en el entorno: {', '.join(SECRETS)}."
-                )
-            else:
-                hint = f" Claves válidas: {', '.join(KEYS)}."
-            raise ValueError(f"{path}: clave desconocida {key}.{hint}")
+        check_key(key, f"{path}: ")
         _as_env(key, value, path)
     return flat
 
@@ -147,8 +154,7 @@ def save(values: Mapping[str, object], environ: MutableMapping[str, str] = os.en
     data.update(values)
     sections: dict[str, list[str]] = {}
     for key in sorted(data, key=lambda k: list(KEYS).index(k) if k in KEYS else -1):
-        if key not in KEYS:
-            raise ValueError(f"clave desconocida {key}. Claves válidas: {', '.join(KEYS)}")
+        check_key(key)
         _as_env(key, data[key], path)
         section, name = key.split(".", 1)
         sections.setdefault(section, []).append(f"{name} = {_toml(data[key])}")
@@ -172,4 +178,42 @@ def load(environ: MutableMapping[str, str] = os.environ) -> Path | None:
     for var, value in parse(path).items():
         if not get_env(var, environ=environ):
             environ[var] = value
+            loaded.add(var)
     return path
+
+
+def from_text(key: str, text: str) -> object:
+    """Convierte lo que escribe el analista (vigil config set) al tipo de la clave."""
+    check_key(key)
+    if key in _LISTS:
+        return [part.strip() for part in text.split(",") if part.strip()]
+    if key in _INTS:
+        try:
+            return int(text)
+        except ValueError:
+            raise ValueError(f"{key} debe ser un entero, no {text!r}") from None
+    return text
+
+
+def origin(key: str, environ: MutableMapping[str, str] = os.environ) -> str:
+    """De dónde sale el valor efectivo: archivo, entorno o sin definir."""
+    var = KEYS[key]
+    if var in loaded:
+        return "archivo"
+    return f"entorno ({var})" if get_env(var, environ=environ) else "sin definir"
+
+
+def set_value(
+    key: str, text: str, environ: MutableMapping[str, str] = os.environ
+) -> tuple[Path, str | None]:
+    """Guarda la clave en el archivo y la aplica ya en este proceso si nada la tapa.
+
+    Devuelve la ruta y, si una variable de entorno sigue mandando, su nombre.
+    """
+    path = save({key: from_text(key, text)}, environ)
+    var = KEYS[key]
+    if get_env(var, environ=environ) and var not in loaded:
+        return path, var
+    environ[var] = _as_env(key, from_text(key, text), path)
+    loaded.add(var)
+    return path, None
