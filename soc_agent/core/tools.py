@@ -32,6 +32,7 @@ from soc_agent.evidence.store import ArtifactStore
 from soc_agent.observability import log_context
 from soc_agent.storage.tables import artifact, evidence, tool_run
 from soc_agent.tools import artifact as artifact_tool
+from soc_agent.tools import email as email_tool
 from soc_agent.tools import ioc as ioc_tool
 from soc_agent.tools.contract import Permission, ToolFn, ToolOutput, ToolResult, ToolSpec
 from soc_agent.tools.intel import IntelProvider
@@ -72,6 +73,7 @@ def default_registry() -> ToolRegistry:
     """Las herramientas del producto. Cada herramienta nueva se añade aquí."""
     registry = ToolRegistry()
     registry.register(artifact_tool.SPEC, artifact_tool.describe)
+    registry.register(email_tool.SPEC, email_tool.analyze)
     registry.register(logs_query.SPEC, logs_query.query)
     registry.register(ioc_tool.SPEC, ioc_tool.extract)
     registry.register(intel_tool.SPEC, intel_tool.lookup)

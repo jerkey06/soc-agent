@@ -307,3 +307,26 @@ def test_investigate_and_report_on_authentication_alert(
     blocked = runner.invoke(app, export)
     assert blocked.exit_code == 2 and blocked.stdout == ""
     assert "invalid_evidence" in blocked.stderr
+
+
+def test_attach_eml_persists_analysis_and_ledger(conn, monkeypatch, tmp_path):
+    store = ArtifactStore(tmp_path / "store")
+    _use(monkeypatch, FakeWorkspace(conn, store))
+    sample = tmp_path / "observacion.EML"
+    sample.write_bytes(
+        b"From: ana@origen.example\r\n"
+        b"Reply-To: otra@respuesta.example\r\n"
+        b"Authentication-Results: mx.example; dmarc=fail\r\n"
+        b"Subject: Prueba\r\n\r\nhttps://pagina.example/aviso\r\n"
+    )
+    result = _session(["/nuevo", f"/adjuntar {sample}", "/verificar", "/salir"])
+    assert result.exit_code == 0, result.output
+    assert "email.analyze → ok" in result.output
+    assert "íntegro" in result.output
+    row = conn.execute(sa.select(evidence).where(evidence.c.kind == "email.analyze.output")).one()
+    assert row.content["authentication_verified"] is False
+    assert row.content["sender_mismatches"][0]["compared_domain"] == "respuesta.example"
+    assert row.content["urls"][0]["source_refs"] == ["mime:1"]
+    entry = ledger.entries(conn, row.investigation_id)[-1]
+    assert entry.content["tool"] == "email.analyze"
+    assert entry.content["evidence"] == [{"id": row.id, "sha256": row.sha256}]
