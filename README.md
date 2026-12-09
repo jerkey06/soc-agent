@@ -407,7 +407,6 @@ Pendiente:
 - [ ] Autenticación de analistas y trabajo multiusuario.
 - [ ] Más conectores de SIEM e inteligencia.
 - [ ] Mostrar el autor de cada regla Sigma junto a su coincidencia en el informe exportado.
-- [ ] Primera versión publicada (v0.1.0).
 
 ## Contribuir
 
