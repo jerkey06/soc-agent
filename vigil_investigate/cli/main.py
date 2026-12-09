@@ -6,6 +6,9 @@ archivo como "[red]…" no debe cambiar la salida.
 
 import getpass
 import json as jsonlib
+import os
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -54,6 +57,8 @@ assets_app = typer.Typer(help="Inventario de activos: criticidad para la severid
 app.add_typer(assets_app, name="assets")
 secret_app = typer.Typer(help="Claves de API y otros secretos en el llavero del sistema.")
 app.add_typer(secret_app, name="secret")
+config_app = typer.Typer(help="Ajustes de config.toml: ver, cambiar o editar tras instalar.")
+app.add_typer(config_app, name="config")
 console = Console()
 
 ERRORS = (LookupError, RuntimeError, ValueError, OSError)
@@ -67,6 +72,8 @@ HELP = """Comandos:
                     muestra o cambia a qué proveedores LLM pueden ir los datos
   /aprobar <IOC-…>  aprueba consultar fuera una URL con parámetros (intel.lookup)
   /verificar        verifica el ledger y los originales del caso
+  /config [clave [valor]]
+                    muestra los ajustes, uno solo, o lo cambia (p. ej. llm.model)
   /casos            lista los casos recientes
   /ayuda            esta ayuda
   /salir            termina (también Ctrl-D)"""
@@ -140,6 +147,7 @@ class Session:
             "/aprobar": self.approve,
             "/verificar": self.verify,
             "/casos": self.recent,
+            "/config": self.config,
             "/ayuda": lambda _: console.print(HELP, markup=False, highlight=False),
         }.get(command)
         if handler is None:
@@ -252,6 +260,15 @@ class Session:
         with self.ws.transaction() as conn:
             items = cases.list_cases(conn)
         _show_cases(items)
+
+    def config(self, arg: str) -> None:
+        key, _, value = arg.partition(" ")
+        if not key:
+            _show_config()
+        elif not value:
+            _show_config_value(key)
+        else:
+            _set_config(key, value.strip().strip("\"'"))
 
 
 def session() -> None:
@@ -1374,3 +1391,84 @@ def init(
     for name in _missing_secrets(values):
         _warn(f"falta {name}: guárdala con vigil secret set {name}")
     console.print("Listo. Escribe vigil para abrir la sesión.", markup=False)
+
+
+# --- Ajustes después de instalar (H6-06) ---
+
+_CONFIG_KEY = typer.Argument(help="Clave sección.clave, p. ej. llm.model", show_default=False)
+
+
+def _show_config() -> None:
+    console.print(f"Archivo: {config.config_path()}", markup=False)
+    for key in config.KEYS:
+        value = get_env(config.KEYS[key]) or ""
+        console.print(f"{key:24} {config.origin(key):32} {value}", markup=False)
+
+
+def _show_config_value(key: str) -> None:
+    config.check_key(key)
+    console.print(get_env(config.KEYS[key]) or "", markup=False)
+
+
+def _set_config(key: str, value: str) -> None:
+    path, shadowed = config.set_value(key, value)
+    console.print(f"{key} guardado en {path}.", markup=False)
+    if shadowed:
+        _warn(f"la variable de entorno {shadowed} sigue mandando sobre el archivo")
+
+
+@config_app.command("list")
+def config_list() -> None:
+    """Cada ajuste con su valor efectivo y de dónde sale (archivo, entorno o sin definir)."""
+    _show_config()
+
+
+@config_app.command("get")
+def config_get(key: Annotated[str, _CONFIG_KEY]) -> None:
+    """Valor efectivo de un ajuste (vacío si no está definido)."""
+    try:
+        _show_config_value(key)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+
+@config_app.command("set")
+def config_set(
+    key: Annotated[str, _CONFIG_KEY],
+    value: Annotated[str, typer.Argument(help="Listas separadas por comas", show_default=False)],
+) -> None:
+    """Guarda un ajuste en config.toml. Los secretos van con vigil secret set."""
+    try:
+        _set_config(key, value)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+
+def _editor() -> list[str]:
+    command = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if not command:
+        return ["notepad"] if sys.platform == "win32" else ["vi"]
+    # En Windows, shlex no posix conserva las comillas de "C:\Program Files\…".
+    return [part.strip('"') for part in shlex.split(command, posix=sys.platform != "win32")]
+
+
+@config_app.command("edit")
+def config_edit() -> None:
+    """Abre config.toml en $VISUAL o $EDITOR (Bloc de notas o vi si no hay) y lo valida al salir."""
+    path = config.config_path()
+    try:
+        if not path.is_file():
+            path = config.save({})  # crea el archivo, partiendo del anterior si existe
+        # El editor lo elige el propio analista en su entorno; no hay entrada de terceros.
+        subprocess.run([*_editor(), str(path)], check=True)
+        config.read(path)
+    except subprocess.CalledProcessError as e:
+        _fail(RuntimeError(f"el editor terminó con código {e.returncode}"))
+        raise typer.Exit(2) from None
+    except ERRORS as e:
+        _fail(e)
+        console.print("Corrige el archivo con vigil config edit: así no arrancará.", markup=False)
+        raise typer.Exit(2) from None
+    console.print(f"{path} es válido.", markup=False)

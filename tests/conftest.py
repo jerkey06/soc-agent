@@ -18,7 +18,10 @@ CASE_ID = "INC-TEST-1"
 @pytest.fixture(autouse=True)
 def _no_user_config(tmp_path, monkeypatch):
     """Las pruebas nunca leen el config.toml real de quien las ejecuta."""
+    from vigil_investigate.app import config
+
     monkeypatch.setenv("VIGIL_CONFIG_FILE", str(tmp_path / "sin-config.toml"))
+    monkeypatch.setattr(config, "loaded", set())
 
 
 class MemoryKeyring(keyring.backend.KeyringBackend):
@@ -37,6 +40,24 @@ class MemoryKeyring(keyring.backend.KeyringBackend):
     def delete_password(self, service, username):
         if self.store.pop((service, username), None) is None:
             raise keyring.errors.PasswordDeleteError(username)
+
+
+@pytest.fixture
+def cfg(tmp_path, monkeypatch):
+    """config.toml vacío en tmp_path y ninguna variable de configuración ni secreto definidos.
+
+    Vacías y no borradas: una vacía cuenta como sin definir, y así monkeypatch deshace también
+    lo que config.load escriba en el entorno durante la prueba.
+    """
+    from vigil_investigate.app import config
+    from vigil_investigate.settings import legacy_name
+
+    for var in [*config.KEYS.values(), *config.SECRETS]:
+        monkeypatch.setenv(var, "")
+        monkeypatch.setenv(legacy_name(var), "")
+    path = tmp_path / "config.toml"
+    monkeypatch.setenv("VIGIL_CONFIG_FILE", str(path))
+    return path
 
 
 @pytest.fixture(autouse=True)
