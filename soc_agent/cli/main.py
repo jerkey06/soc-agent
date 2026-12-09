@@ -20,9 +20,10 @@ from soc_agent import observability
 from soc_agent.app import attack as attack_app_uc
 from soc_agent.app import captures, cases, emails, investigations, models, reports, workspace
 from soc_agent.app import intel as intel_app
+from soc_agent.app import review as review_app
 from soc_agent.app import timeline as timeline_app
 from soc_agent.app import verify as verify_app
-from soc_agent.domain.models import DataPolicy
+from soc_agent.domain.models import Classification, Confidence, DataPolicy, Severity
 
 app = typer.Typer(add_completion=False)
 playbooks_app = typer.Typer(help="Procedimientos de investigación disponibles.")
@@ -62,8 +63,8 @@ _POLICY_ARGS = {
 
 
 def _analyst() -> str:
-    # shortcut: identidad declarada, no autenticada; la API con token (H2) y la revisión
-    # (H5-05) la necesitan verificada.
+    # shortcut: identidad declarada (SOC_ANALYST o el usuario del sistema), no autenticada;
+    # la API con token (H5-10) tendrá que verificarla.
     return os.environ.get("SOC_ANALYST") or getpass.getuser()
 
 
@@ -797,3 +798,108 @@ def llm(
         ),
         highlight=False,
     )
+
+
+_REVIEW_STATE = {
+    "CERRADA": "aprobado y cerrado",
+    "ESCALADA": "escalado",
+    "RECOLECTANDO": "devuelto a investigación",
+}
+
+
+def _show_review(view: review_app.ReviewView) -> None:
+    case, a = view.case, view.assessment
+    console.print(f"Caso {case.id} · {case.state}", markup=False)
+    if a is None:
+        console.print("Sin evaluación registrada.")
+    else:
+        severity = a.severity or "sin severidad"
+        console.print(
+            f"Clasificación {a.classification} · confianza {a.confidence} · {severity}",
+            markup=False,
+        )
+        console.print(f"Regla {a.rule}: {a.reason}", markup=False)
+        for item in a.limitations:
+            console.print(f"Limitación · {item}", markup=False)
+    if view.corrections:
+        console.print(f"Correcciones del analista: {view.corrections}")
+    for reason in view.escalation_reasons:
+        console.print(f"Escalamiento recomendado · {reason}", markup=False)
+    for issue in view.report_issues:
+        console.print(f"Bloquea la aprobación · {issue}", markup=False)
+
+
+@app.command()
+def review(
+    case_id: Annotated[str, typer.Argument(help="ID del caso")],
+    approve: Annotated[
+        bool, typer.Option("--aprobar", "--approve", help="Aprueba el informe y cierra el caso")
+    ] = False,
+    escalate: Annotated[
+        bool,
+        typer.Option("--escalar", "--escalate", help="Aprueba y escala el caso (con --motivo)"),
+    ] = False,
+    more: Annotated[
+        str | None,
+        typer.Option("--mas", "--more", help="Pide más investigación, con el motivo"),
+    ] = None,
+    classification: Annotated[
+        Classification | None,
+        typer.Option("--clasificacion", "--classification", help="Corrige la clasificación"),
+    ] = None,
+    confidence: Annotated[
+        Confidence | None, typer.Option("--confianza", "--confidence", help="Corrige la confianza")
+    ] = None,
+    severity: Annotated[
+        Severity | None, typer.Option("--severidad", "--severity", help="Corrige la severidad")
+    ] = None,
+    reason: Annotated[
+        str | None,
+        typer.Option("--motivo", "--reason", help="Justificación de la corrección o del escalado"),
+    ] = None,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Revisa un caso analizado: corrige la evaluación, aprueba, escala o pide más investigación.
+
+    Sin opciones solo muestra el resumen. Queda en human_action y en el ledger.
+    """
+    decisions = [
+        d for d, on in (("approve", approve), ("escalate", escalate), ("more", more)) if on
+    ]
+    correcting = any(v is not None for v in (classification, confidence, severity))
+    try:
+        if len(decisions) > 1:
+            raise ValueError("Elige una sola decisión: --aprobar, --escalar o --mas")
+        correction = (
+            review_app.Correction(
+                classification=classification,
+                confidence=confidence,
+                severity=severity,
+                reason=reason or "",
+            )
+            if correcting
+            else None
+        )
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                if correction is not None:
+                    review_app.correct_case(conn, case_id, _analyst(), correction)
+                if decisions:
+                    note = more if decisions[0] == "more" else reason
+                    review_app.decide_case(conn, case_id, _analyst(), decisions[0], note)
+                view = review_app.review_summary(conn, case_id)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        typer.echo(f"Error al revisar el caso. {e}", err=True)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(view.model_dump_json(indent=2))
+        return
+    if correction is not None:
+        console.print("Evaluación corregida.")
+    if decisions:
+        console.print(f"Caso {_REVIEW_STATE.get(view.case.state, view.case.state)}.", markup=False)
+    _show_review(view)
