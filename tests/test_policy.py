@@ -63,7 +63,7 @@ def test_default_policy_from_env(monkeypatch):
     monkeypatch.setenv("SOC_DATA_POLICY", "remote")
     assert cases.default_policy() is DataPolicy.REMOTE
     monkeypatch.setenv("SOC_DATA_POLICY", "remoto")
-    with pytest.raises(ValueError, match="local o remote"):
+    with pytest.raises(ValueError, match="local, remote_pseudonymized o remote"):
         cases.default_policy()
 
 
@@ -73,7 +73,7 @@ def test_session_policy_needs_open_case(monkeypatch, tmp_path):
     monkeypatch.setattr(cli_main.console, "width", 200)
     res = CliRunner().invoke(app, [], input="/politica remoto\n/ayuda\n")
     assert "No hay un caso abierto" in res.output
-    assert "/politica [local|remoto]" in res.output
+    assert "/politica [local|seudonimizado|remoto]" in res.output
 
 
 # --- Con PostgreSQL ---
