@@ -225,6 +225,22 @@ protocolo. `limited` indica qué secciones o campos alcanzaron un límite.
 Si una trama de la salida de TShark supera 512 KiB o el resultado serializado
 supera 1 MiB, el trabajo devuelve `output_limit`.
 
+H4-03 añade indicios con números de trama. La periodicidad usa cinco SYN TCP
+sin ACK o datagramas UDP salientes entre las mismas IP y al mismo puerto
+destino. Exige intervalos de al menos un segundo en la mediana y una desviación
+máxima del 10 % respecto de esa mediana. Los puertos inusuales se evalúan al
+inicio TCP observado o en el primer paquete de una conversación UDP con una
+lista inicial de servicios comunes. La regla DNS marca consultas con una
+etiqueta de 32 o más caracteres y entropía de al menos 3,5 bits por carácter.
+La regla de volumen suma bytes de trama por par de IP saliente y marca 10 MiB
+o más. Incluye cabeceras y retransmisiones observadas.
+
+Para estimar la dirección local se usan los rangos IPv4 privados y ULA IPv6.
+El resultado conserva hasta 16 indicios por regla y sigue hasta 128 grupos
+por cada regla que agrega tráfico. Si el seguimiento se recorta, el campo
+limited incluye heuristics. Los indicios sirven para orientar una revisión y
+se han verificado con capturas sintéticas.
+
 El comando `soc analyze` corresponde a H4-04. La imagen separada instala
 TShark desde Debian. La revisión de distribución de la imagen y sus avisos
 corresponde a H5-12. [Manual de TShark](https://www.wireshark.org/docs/man-pages/tshark.html)

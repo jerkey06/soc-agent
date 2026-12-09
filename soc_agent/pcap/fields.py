@@ -6,6 +6,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
+from soc_agent.pcap.heuristics import Heuristics
 from soc_agent.pcap.models import (
     MAX_CONVERSATIONS,
     MAX_OBSERVATIONS,
@@ -32,6 +33,8 @@ TSHARK_FIELDS = (
     "ipv6.dst",
     "tcp.srcport",
     "tcp.dstport",
+    "tcp.flags",
+    "tcp.analysis.retransmission",
     "udp.srcport",
     "udp.dstport",
     "dns.flags.response",
@@ -144,6 +147,7 @@ class FieldCollector:
         self.http: list[HttpObservation] = []
         self.tls: list[TlsObservation] = []
         self.limited: set[Section] = set()
+        self.heuristics = Heuristics()
 
     def _text(self, value: str | None) -> str | None:
         if not value:
@@ -165,14 +169,14 @@ class FieldCollector:
 
     def _conversation(
         self, src: Endpoint, dst: Endpoint, transport: Transport, ref: dict, size: int
-    ) -> None:
+    ) -> bool:
         forward = _end_key(src) <= _end_key(dst)
         a, b = (src, dst) if forward else (dst, src)
         key = (transport, _end_key(a), _end_key(b))
         item = self.conversations.get(key)
         if item is None:
             if not self._room("conversations", len(self.conversations), MAX_CONVERSATIONS):
-                return
+                return False
             item = self.conversations[key] = Conversation(
                 transport=transport,
                 a=a,
@@ -189,21 +193,27 @@ class FieldCollector:
         else:
             item.packets_b_to_a += 1
             item.bytes_b_to_a += size
+        return item.first_packet == ref["packet"]
 
     def _dns(self, layers: dict, ref: dict) -> None:
         flag = _first(layers, "dns.flags.response")
-        if flag not in {"False", "True"} or not self._room("dns", len(self.dns)):
+        if flag not in {"False", "True"}:
+            return
+        names = [
+            text
+            for value in self._take(_fields(layers, "dns.qry.name"))
+            if (text := self._text(value))
+        ]
+        if flag == "False":
+            self.heuristics.observe_dns(ref["source"], ref["packet"], names)
+        if not self._room("dns", len(self.dns)):
             return
         self.dns.append(
             DnsObservation(
                 **ref,
                 response=flag == "True",
                 response_code=_int(_first(layers, "dns.flags.rcode")) if flag == "True" else None,
-                query_names=[
-                    text
-                    for v in self._take(_fields(layers, "dns.qry.name"))
-                    if (text := self._text(v))
-                ],
+                query_names=names,
                 query_types=[
                     n
                     for v in self._take(_fields(layers, "dns.qry.type"))
@@ -286,13 +296,30 @@ class FieldCollector:
         }
         size = _int(_first(layers, "frame.len"), 2**32 - 1)
         if source is not None and destination is not None and size is not None:
-            self._conversation(source, destination, transport, ref, size)
+            new_flow = self._conversation(source, destination, transport, ref, size)
+            flags = (_int(_first(layers, "tcp.flags")) or 0) if transport == "tcp" else 0
+            syn_without_ack = flags & 0x12 == 0x02
+            initial_syn = syn_without_ack and "tcp_analysis_retransmission" not in layers
+            self.heuristics.observe_flow(
+                source,
+                destination,
+                transport,
+                packet=number,
+                epoch=ref["time_epoch"],
+                size=size,
+                new_flow=new_flow,
+                initial_syn=initial_syn,
+            )
         self._dns(layers, ref)
         self._http(layers, ref)
         self._tls(layers, ref)
 
     def finish(self) -> CaptureAnalysis:
+        findings = self.heuristics.finish()
+        if self.heuristics.limited:
+            self.limited.add("heuristics")
         return CaptureAnalysis(
+            findings=findings,
             conversations=list(self.conversations.values()),
             dns=self.dns,
             http=self.http,
