@@ -125,6 +125,8 @@ def investigate_alert(
     alert_path: Path,
     logs: Sequence[Path],
     analyst: str,
+    *,
+    assess: bool = True,
 ) -> InvestigationRun:
     """Conserva los originales y ejecuta solo el playbook local incluido con el paquete."""
     raw, payload, inputs = _read_alert(alert_path)
@@ -161,7 +163,7 @@ def investigate_alert(
     facts = payload | inputs.model_dump(mode="json")
     result = cases.execute_playbook(conn, store, case.id, builtin_definition("brute-force"), facts)
     observed = _record_observations(conn, case.id)
-    if result.state == State.RECOLECTANDO:
+    if assess and result.state == State.RECOLECTANDO:
         cases.assess_case(conn, case.id, AssessmentFacts(activity_observed=observed))
     return InvestigationRun(
         **cases.case_status(conn, case.id).model_dump(),

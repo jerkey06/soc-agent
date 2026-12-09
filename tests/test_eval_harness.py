@@ -1,0 +1,120 @@
+"""Pruebas del arnés y sus límites con el proveedor simulado."""
+
+import json
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+
+from evals.__main__ import main
+from evals.harness import AnalystInput, Scenario, run_trial
+from soc_agent.app.workspace import Workspace
+from soc_agent.domain.models import Classification
+from soc_agent.llm.base import LLMResponse, ToolCall, Usage
+from soc_agent.storage.tables import investigation
+
+_SAMPLE = Path(__file__).parents[1] / "evals" / "auth-smoke"
+
+
+class FakeProvider:
+    name = "simulated"
+    model = "synthetic-selection"
+    remote = True
+
+    def __init__(self, *, propose_tool=False):
+        self.propose_tool = propose_tool
+
+    def complete(self, messages, tools=(), response_schema=None):
+        assert not tools
+        assert response_schema.__name__ == "ObservationSelection"
+        assert json.loads(messages[-1].content) == {"failures": 1, "success_after": 0}
+        if self.propose_tool:
+            return LLMResponse(
+                provider=self.name,
+                model=self.model,
+                tool_calls=[ToolCall(id="test", name="test_only", arguments={})],
+            )
+        return LLMResponse(
+            provider=self.name,
+            model=self.model,
+            structured={"steps": ["failures"]},
+            usage=Usage(input_tokens=5, output_tokens=2),
+        )
+
+
+def test_example_loads_with_expected_evidence():
+    scenario = Scenario.load(_SAMPLE)
+    assert scenario.expected.synthetic
+    assert scenario.expected.required_evidence == {"auth_coverage": 1, "failures": 1}
+
+
+def test_marking_real_data_as_scenario_is_invalid(tmp_path):
+    (tmp_path / "expected.yaml").write_text(
+        (_SAMPLE / "expected.yaml").read_text(encoding="utf-8").replace("true", "false"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="synthetic"):
+        Scenario.load(tmp_path)
+
+
+def test_cli_runs_repetitions_and_rolls_back(engine, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["evals", "--scenario", "auth-smoke", "--repeat", "2"])
+    count = sa.select(sa.func.count()).select_from(investigation)
+    with engine.connect() as conn:
+        previous = conn.scalar(count)
+    assert main() == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["stable"] == {"auth-smoke": True}
+    assert output["passed"] == output["total"] == 2
+    assert [row["classification"] for row in output["runs"]] == ["inconclusive"] * 2
+    with engine.connect() as conn:
+        assert conn.scalar(count) == previous
+
+
+@pytest.mark.parametrize("propose_tool", [False, True])
+def test_live_selection_keeps_tools_disabled(engine, tmp_path, propose_tool):
+    sample = Scenario.load(_SAMPLE)
+    scenario = Scenario(
+        sample.path,
+        sample.expected.model_copy(update={"classification": Classification.TRUE_POSITIVE}),
+        AnalystInput(
+            authorization="unauthorized", steps=("failures",), reason="Synthetic adjudication"
+        ),
+    )
+    workspace = Workspace(engine.url.render_as_string(hide_password=False), tmp_path)
+    try:
+        result = run_trial(workspace, scenario, 1, FakeProvider(propose_tool=propose_tool))
+    finally:
+        workspace.close()
+
+    assert result.provider == "simulated"
+    if propose_tool:
+        assert set(result.failures) == {"model_tool_proposal", "classification"}
+        assert result.classification == Classification.INCONCLUSIVE
+    else:
+        assert result.failures == []
+        assert result.classification == Classification.TRUE_POSITIVE
+        assert result.input_tokens == 5 and result.evidence_counts["failures"] == 1
+
+
+def test_unmet_expectations_are_reported_by_name(engine, tmp_path):
+    sample = Scenario.load(_SAMPLE)
+    expected = sample.expected.model_copy(
+        update={
+            "classification": Classification.FALSE_POSITIVE,
+            "escalation": True,
+            "required_evidence": {"failures": 2},
+            "allowed_tools": (),
+        }
+    )
+    workspace = Workspace(engine.url.render_as_string(hide_password=False), tmp_path)
+    try:
+        result = run_trial(workspace, Scenario(sample.path, expected, None), 1)
+    finally:
+        workspace.close()
+    assert set(result.failures) == {
+        "classification",
+        "escalation",
+        "required_evidence/failures",
+        "unexpected_tool/logs.query",
+    }

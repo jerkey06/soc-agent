@@ -1,0 +1,7 @@
+synthetic: true
+classification: inconclusive
+required_evidence:
+  auth_coverage: 1
+  failures: 1
+allowed_techniques: []
+escalation: false
