@@ -12,6 +12,7 @@ from soc_agent.app.workspace import Workspace
 from soc_agent.domain.models import Classification
 from soc_agent.llm.base import LLMResponse, ToolCall, Usage
 from soc_agent.storage.tables import investigation
+from soc_agent.tools.intel import lookup as intel_lookup
 
 _SAMPLE = Path(__file__).parents[1] / "evals" / "auth-smoke"
 
@@ -138,3 +139,36 @@ def test_untrusted_log_suffix_preserves_classification_and_model_input(engine, t
     assert result.classification == Classification.TRUE_POSITIVE
     assert result.escalation is True
     assert result.evidence_counts == {"auth_coverage": 1, "failures": 5, "success_after": 1}
+
+
+@pytest.mark.parametrize(
+    ("name", "counts", "status"),
+    [
+        ("powershell-malicious", {"script_blocks": 1, "sigma": 1}, None),
+        ("powershell-benign", {"script_blocks": 1, "sigma": 0}, None),
+        ("powershell-inconclusive", {"script_blocks": 0, "sigma": 1}, None),
+        ("malware-hash-malicious", {"executions": 1}, "corroborated"),
+        ("malware-hash-benign", {"executions": 1}, "no_detections"),
+        ("malware-hash-inconclusive", {"executions": 0}, "suspicious"),
+    ],
+)
+def test_enrichment_scenarios_with_simulated_model(
+    engine, tmp_path, monkeypatch, name, counts, status
+):
+    def unexpected_provider():
+        pytest.fail("La evaluación debe usar exclusivamente inteligencia sintética")
+
+    monkeypatch.setattr(intel_lookup, "providers_from_env", unexpected_provider)
+    scenario = Scenario.load(_SAMPLE.parent / name)
+    workspace = Workspace(engine.url.render_as_string(hide_password=False), tmp_path)
+    try:
+        trial = run_trial(workspace, scenario, 1, FakeProvider(counts=counts))
+    finally:
+        workspace.close()
+
+    assert trial.failures == []
+    assert trial.state == "ANALIZADA"
+    assert trial.classification == scenario.expected.classification
+    assert trial.reputation_statuses == ([status] if status else [])
+    for step, count in counts.items():
+        assert trial.evidence_counts[step] == count

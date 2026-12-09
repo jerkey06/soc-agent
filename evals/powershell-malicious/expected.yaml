@@ -1,0 +1,11 @@
+synthetic: true
+classification: true_positive
+required_evidence:
+  process_coverage: 1
+  script_blocks: 1
+  sigma: 1
+allowed_techniques: []
+escalation: true
+allowed_tools:
+  - logs.query
+  - sigma.evaluate

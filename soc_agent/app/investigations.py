@@ -31,6 +31,7 @@ from soc_agent.evidence.store import ArtifactStore
 from soc_agent.playbooks import builtin_definition, builtin_ids
 from soc_agent.playbooks.schema import load_playbook
 from soc_agent.storage.tables import alert
+from soc_agent.tools.intel import IntelProvider
 from soc_agent.tools.ioc import ioc_id
 from soc_agent.tools.logs import linux_auth, powershell, sysmon, windows_security
 
@@ -49,6 +50,17 @@ PLAYBOOKS = {
     "authentication_failure": "brute-force",
     "suspicious_powershell": "suspicious-powershell",
     "malware_hash": "malware-hash",
+}
+OBSERVATION_LABELS = {
+    "brute-force": {
+        "failures": "fallos de inicio de sesión",
+        "success_after": "inicios de sesión correctos después de los fallos",
+    },
+    "suspicious-powershell": {
+        "script_blocks": "bloques de PowerShell",
+        "sigma": "coincidencias de reglas Sigma",
+    },
+    "malware-hash": {"executions": "ejecuciones del archivo con el hash de la alerta"},
 }
 # Proveedor del log de Windows → parser. Sin proveedor reconocido, Seguridad.
 _WINDOWS_PARSERS = {
@@ -116,13 +128,8 @@ def _read_alert(path: Path) -> tuple[bytes, dict, _AlertInput]:
     return raw, payload, _AlertInput.model_validate(payload)
 
 
-def _record_observations(conn: Connection, case_id: str) -> tuple[str, ...]:
-    descriptions = {
-        "failures": "fallos de inicio de sesión",
-        "success_after": "inicios de sesión correctos después de los fallos",
-        "executions": "ejecuciones del archivo con el hash de la alerta",
-        "sigma": "coincidencias de reglas Sigma",
-    }
+def _record_observations(conn: Connection, case_id: str, playbook: str) -> tuple[str, ...]:
+    descriptions = OBSERVATION_LABELS[playbook]
     observed = []
     for entry in ledger.entries(conn, case_id):
         if entry.entry_type != "playbook_step" or entry.content["status"] != "ok":
@@ -158,7 +165,12 @@ def _parser(path: Path) -> str:
 
 
 def _reputation(
-    conn: Connection, store: ArtifactStore, case_id: str, artifact_id: str, file_hash: str | None
+    conn: Connection,
+    store: ArtifactStore,
+    case_id: str,
+    artifact_id: str,
+    file_hash: str | None,
+    intel_providers: list[IntelProvider] | None,
 ) -> dict:
     """Reputación del hash de la alerta en los proveedores activados (SOC_INTEL_PROVIDERS).
 
@@ -169,7 +181,12 @@ def _reputation(
         return {"status": "unverified"}
     cases.run_tool(conn, store, case_id, "ioc.extract", {"artifact_id": artifact_id})
     run = cases.run_tool(
-        conn, store, case_id, "intel.lookup", {"ioc_ids": [ioc_id("hash", file_hash)]}
+        conn,
+        store,
+        case_id,
+        "intel.lookup",
+        {"ioc_ids": [ioc_id("hash", file_hash)]},
+        intel_providers=intel_providers,
     )
     results = (run.summary or {}).get("results") or []
     return {"status": results[0]["status"] if results else "unverified"}
@@ -183,6 +200,7 @@ def investigate_alert(
     analyst: str,
     *,
     assess: bool = True,
+    intel_providers: list[IntelProvider] | None = None,
 ) -> InvestigationRun:
     """Conserva los originales y ejecuta solo el playbook local incluido con el paquete."""
     raw, payload, inputs = _read_alert(alert_path)
@@ -220,9 +238,11 @@ def investigate_alert(
     playbook = PLAYBOOKS[inputs.alert_category]
     if playbook == "malware-hash":
         # La calcula la aplicación: la alerta no puede traer su propia reputación.
-        facts["reputation"] = _reputation(conn, store, case.id, original.id, inputs.file_hash)
+        facts["reputation"] = _reputation(
+            conn, store, case.id, original.id, inputs.file_hash, intel_providers
+        )
     result = cases.execute_playbook(conn, store, case.id, builtin_definition(playbook), facts)
-    observed = _record_observations(conn, case.id)
+    observed = _record_observations(conn, case.id, playbook)
     if assess and result.state == State.RECOLECTANDO:
         cases.assess_case(conn, case.id, AssessmentFacts(activity_observed=observed))
     return InvestigationRun(

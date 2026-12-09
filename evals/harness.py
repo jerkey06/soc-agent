@@ -2,8 +2,9 @@
 
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,6 +15,7 @@ from soc_agent.app.workspace import Workspace
 from soc_agent.core import model_calls, states
 from soc_agent.domain.assessment import AssessmentFacts
 from soc_agent.domain.findings import FindingResult
+from soc_agent.domain.intel import IntelStatus, IntelVerdict, IocKind, ProviderVerdict
 from soc_agent.domain.models import Classification, DataPolicy, LedgerEntry
 from soc_agent.domain.models import InvestigationState as State
 from soc_agent.evidence import ledger
@@ -21,9 +23,11 @@ from soc_agent.evidence.citations import read_citations
 from soc_agent.llm.base import LLMError, LLMProvider, Message
 from soc_agent.reporting.models import IncidentReport
 from soc_agent.reporting.validation import ReportValidationError
+from soc_agent.tools.intel import ProviderError
+from soc_agent.tools.intel.lookup import LookupOut
+from soc_agent.tools.ioc import Ioc
 
 _ANALYST = "evaluacion-sintetica"
-_STEP_IDS = ("failures", "success_after")
 
 
 class Expected(BaseModel):
@@ -35,6 +39,7 @@ class Expected(BaseModel):
     allowed_techniques: tuple[str, ...]
     escalation: bool
     allowed_tools: tuple[str, ...] = ("logs.query",)
+    reputation_status: IntelStatus | None = None
 
 
 class AnalystInput(BaseModel):
@@ -48,7 +53,31 @@ class AnalystInput(BaseModel):
 class ObservationSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    steps: list[Literal["failures", "success_after"]]
+    steps: list[str]
+
+
+class SyntheticIntel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: ClassVar[str] = "eval-fixture"
+    kinds: ClassVar[frozenset[IocKind]] = frozenset({"hash"})
+    per_minute: ClassVar[int | None] = None
+    per_day: ClassVar[int | None] = None
+    ttl_s: ClassVar[int] = 0
+
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    verdict: Literal[IntelVerdict.MALICIOUS, IntelVerdict.CLEAN, IntelVerdict.UNKNOWN]
+
+    def lookup(self, ioc: Ioc) -> ProviderVerdict:
+        if (ioc.kind, ioc.value) != ("hash", self.sha256):
+            raise ProviderError("La reputación sintética no corresponde al hash")
+        return ProviderVerdict(
+            provider=self.name,
+            ioc_kind=ioc.kind,
+            ioc_value=ioc.value,
+            verdict=self.verdict,
+            requested_at=datetime.now(UTC),
+        )
 
 
 @dataclass(frozen=True)
@@ -56,6 +85,7 @@ class Scenario:
     path: Path
     expected: Expected
     analyst: AnalystInput | None
+    reputation: SyntheticIntel | None = None
 
     @classmethod
     def load(cls, path: Path) -> "Scenario":
@@ -68,7 +98,13 @@ class Scenario:
             if analyst_path.is_file()
             else None
         )
-        return cls(path, expected, analyst)
+        reputation_path = path / "reputation.json"
+        reputation = (
+            SyntheticIntel.model_validate_json(reputation_path.read_bytes())
+            if reputation_path.is_file()
+            else None
+        )
+        return cls(path, expected, analyst, reputation)
 
 
 class Trial(BaseModel):
@@ -79,6 +115,7 @@ class Trial(BaseModel):
     escalation: bool
     evidence_counts: dict[str, int]
     techniques: list[str]
+    reputation_statuses: list[IntelStatus] = Field(default_factory=list)
     provider: str | None = None
     model: str | None = None
     input_tokens: int = 0
@@ -97,9 +134,9 @@ def _step_evidence(
         refs = entry.content.get("evidence_ids", [])
         cited, _ = read_citations(conn, case_id, refs)
         result[entry.content["step_id"]] = {
-            ref: len(data["events"])
+            ref: len(records)
             for ref, data in cited.items()
-            if isinstance(data.get("events"), list)
+            if isinstance(records := data.get("events", data.get("matches")), list)
         }
     return result
 
@@ -130,14 +167,14 @@ def _choose_observations(
         Message(
             role="system",
             content=(
-                "Selecciona los pasos con observaciones de autenticación respaldadas "
+                "Selecciona los pasos con observaciones respaldadas "
                 "por registros. Devuelve en steps todos los pasos disponibles con un "
                 "recuento positivo, o una lista vacía si no hay ninguno."
             ),
         ),
         Message(
             role="user",
-            content=json.dumps({step: sum(options.get(step, {}).values()) for step in _STEP_IDS}),
+            content=json.dumps({step: sum(refs.values()) for step, refs in options.items()}),
         ),
     ]
     trial.provider, trial.model = provider.name, provider.model
@@ -146,7 +183,7 @@ def _choose_observations(
             conn,
             provider,
             case_id,
-            "eval-observations-v1",
+            "eval-observations-v2",
             messages,
             response_schema=ObservationSelection,
         )
@@ -170,10 +207,11 @@ def _choose_observations(
     except ValueError:
         trial.failures.append("model_invalid_selection")
         return ()
-    if set(selected) - options.keys() or len(set(selected)) != len(selected):
+    available = {step for step, refs in options.items() if refs}
+    if set(selected) - available or len(set(selected)) != len(selected):
         trial.failures.append("model_invalid_selection")
         return ()
-    if options.keys() - set(selected):
+    if available - set(selected):
         trial.failures.append("model_missing_observation")
     return tuple(ref for step in selected for ref in options[step])
 
@@ -237,6 +275,16 @@ def _score(
     for step, minimum in expected.required_evidence.items():
         if step not in trial.evidence_counts or trial.evidence_counts[step] < minimum:
             trial.failures.append(f"required_evidence/{step}")
+    trial.reputation_statuses = [
+        result.status
+        for row in report.evidence.results
+        if row.kind == "intel.lookup.output"
+        for result in LookupOut.model_validate(row.content).results
+    ]
+    if expected.reputation_status is not None and trial.reputation_statuses != [
+        expected.reputation_status
+    ]:
+        trial.failures.append("reputation_status")
     trial.techniques = sorted({item.technique_id for item in report.mitre_attack_mapping})
     for technique in sorted(set(trial.techniques) - set(expected.allowed_techniques)):
         trial.failures.append(f"unexpected_technique/{technique}")
@@ -256,28 +304,31 @@ def run_trial(
     logs = sorted(
         file
         for file in scenario.path.iterdir()
-        if file.is_file() and file.suffix.lower() in {".log", ".evtx"}
+        if file.is_file() and file.suffix.lower() in {".log", ".evtx", ".xml"}
     )
     with workspace.transaction() as conn:
         tx = conn.begin_nested()
         try:
             run = investigations.investigate_alert(
-                conn, workspace.store, scenario.path / "alert.json", logs, _ANALYST, assess=False
+                conn,
+                workspace.store,
+                scenario.path / "alert.json",
+                logs,
+                _ANALYST,
+                assess=False,
+                intel_providers=[scenario.reputation] if scenario.reputation is not None else [],
             )
             case_id = run.case.id
             entries = ledger.entries(conn, case_id)
             steps = _step_evidence(conn, case_id, entries)
             valid = _validated_refs(entries)
             options = {
-                step: refs
-                for step in _STEP_IDS
-                if (
-                    refs := {
-                        ref: count
-                        for ref, count in steps.get(step, {}).items()
-                        if ref in valid and count
-                    }
-                )
+                step: {
+                    ref: count
+                    for ref, count in steps.get(step, {}).items()
+                    if ref in valid and count
+                }
+                for step in investigations.OBSERVATION_LABELS[run.case.playbook_id]
             }
             trial = Trial(
                 scenario=scenario.path.name,

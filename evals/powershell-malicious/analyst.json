@@ -1,0 +1,7 @@
+{
+  "authorization": "unauthorized",
+  "steps": [
+    "sigma"
+  ],
+  "reason": "La actividad del proceso se confirmó como ajena al ejercicio autorizado."
+}
