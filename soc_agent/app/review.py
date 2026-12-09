@@ -1,0 +1,73 @@
+"""`soc review`: resumen para revisar, correcciones y decisión del analista (H5-05)."""
+
+from typing import Literal
+
+from pydantic import BaseModel
+from sqlalchemy.engine import Connection
+
+from soc_agent.app import reports
+from soc_agent.core import review, states
+from soc_agent.domain.assessment import AssessmentResult
+from soc_agent.domain.models import Investigation
+from soc_agent.domain.models import InvestigationState as S
+from soc_agent.evidence import ledger
+from soc_agent.reporting.validation import ReportValidationError, validate_report
+
+Decision = Literal["approve", "escalate", "more"]
+_TARGETS = {"approve": S.CERRADA, "escalate": S.ESCALADA, "more": S.RECOLECTANDO}
+Correction = review.Correction
+
+
+class ReviewView(BaseModel):
+    case: Investigation
+    assessment: AssessmentResult | None
+    corrections: int  # correcciones del analista sobre la evaluación vigente
+    escalation_reasons: list[str]
+    report_issues: list[str]  # validaciones bloqueantes que impiden aprobar o escalar
+
+
+def _report_issues(conn: Connection, case_id: str) -> list[str]:
+    report = reports.build_incident_report(conn, case_id)
+    try:
+        validate_report(report, report)
+    except ReportValidationError as e:
+        return [f"{i.path} ({i.code}) {i.detail}" for i in e.issues]
+    return []
+
+
+def review_summary(conn: Connection, case_id: str) -> ReviewView:
+    """Lo que el analista necesita para decidir. No cambia el caso."""
+    case = states.get(conn, case_id)
+    entries = ledger.entries(conn, case_id)
+    entry = review.latest_assessment(entries)
+    playbook = next((e for e in reversed(entries) if e.entry_type == "playbook_finished"), None)
+    reviewable = case.state in (S.ANALIZADA, S.EN_REVISION)
+    return ReviewView(
+        case=case,
+        assessment=AssessmentResult.model_validate(entry.content) if entry else None,
+        corrections=sum(
+            1 for e in entries if e.entry_type == "case_assessment" and "correction" in e.content
+        ),
+        escalation_reasons=list(playbook.content.get("escalation_reasons", [])) if playbook else [],
+        report_issues=_report_issues(conn, case_id) if reviewable else [],
+    )
+
+
+def correct_case(
+    conn: Connection, case_id: str, analyst: str, correction: Correction
+) -> AssessmentResult:
+    return review.correct(conn, case_id, analyst, correction)
+
+
+def decide_case(
+    conn: Connection, case_id: str, analyst: str, decision: Decision, reason: str | None = None
+) -> Investigation:
+    """Aprobar o escalar exige que el informe supere las validaciones bloqueantes."""
+    if decision != "more":
+        case = states.get(conn, case_id)
+        if case.state not in (S.ANALIZADA, S.EN_REVISION):
+            raise states.TransitionError(
+                f"El caso {case_id} está {case.state}: solo se revisa un caso analizado"
+            )
+        validate_report(*([reports.build_incident_report(conn, case_id)] * 2))
+    return review.decide(conn, case_id, analyst, _TARGETS[decision], reason)

@@ -200,6 +200,25 @@ la autorización de la actividad. La investigación se ejecuta localmente.
 `soc report` imprime el JSON validado. Si falla una validación bloqueante, imprime
 el error en stderr y devuelve el código 2.
 
+`soc review <caso>` es la revisión humana de un caso analizado. Sin opciones muestra la
+evaluación, las recomendaciones de escalamiento y las validaciones que bloquean la aprobación,
+sin cambiar el caso. Con opciones:
+
+```bash
+soc review INC-00142 --clasificacion true_positive --severidad high --motivo "Acceso no autorizado"
+soc review INC-00142 --aprobar                          # cierra el caso (CERRADA)
+soc review INC-00142 --escalar --motivo "Acceso confirmado"   # ESCALADA
+soc review INC-00142 --mas "Faltan los logs del VPN"    # vuelve a RECOLECTANDO
+```
+
+- La primera acción pasa el caso de `ANALIZADA` a `EN_REVISION`.
+- Aprobar y escalar exigen que el informe supere las validaciones bloqueantes.
+- Una corrección se guarda como una evaluación nueva en el ledger (`case_assessment` con el
+  bloque `correction`: regla corregida, justificación y cambios), así que el informe muestra la
+  clasificación vigente. La evaluación original se conserva.
+- Cada acción queda en `human_action` con el analista de `SOC_ANALYST` (o el usuario del
+  sistema). Se puede corregir y decidir en la misma orden.
+
 #### Logs web, de aplicaciones y de Wazuh
 
 `soc investigate` acepta varios `--log` en la misma ejecución. Cada original
