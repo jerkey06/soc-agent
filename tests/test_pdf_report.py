@@ -4,7 +4,7 @@ from io import BytesIO
 
 import pytest
 from pypdf import PdfReader
-from report_samples import SUSPICIOUS_TEXT, sample_report
+from report_samples import DISPLAY_IOCS, DISPLAY_TEXT, NARRATIVE_IOCS, sample_report
 
 from soc_agent.reporting.pdf import render_pdf
 
@@ -40,7 +40,7 @@ def test_pdf_preserves_sections_and_evidence_in_both_languages(language, header,
     lines = [line.strip() for page in reader.pages for line in page.extract_text().splitlines()]
     position = [lines.index(title[language == "en"]) for title in _EXPECTED]
     assert position == sorted(position)
-    assert SUSPICIOUS_TEXT in text
+    assert DISPLAY_TEXT in text
     assert "EV-EXAMPLE" in text and "b" * 64 in text
     assert "DETALLE-EXCLUSIVO-JSON" not in text
     assert "María García" in text
@@ -54,3 +54,14 @@ def test_pdf_repeats_timeline_headers_and_keeps_long_row():
     assert "line:45" in "".join(pages)
     assert "fin-equipo" in "".join("".join(pages).split())
     assert all(f"Page {number}" in page for number, page in enumerate(pages, 1))
+
+
+def test_pdf_defangs_narrative_and_escapes_controls():
+    report = sample_report("en")
+    report.conclusion.summary = NARRATIVE_IOCS + "\x01"
+    original_json = report.to_json()
+    reader = PdfReader(BytesIO(render_pdf(report)))
+    text = " ".join(" ".join(page.extract_text().split()) for page in reader.pages)
+    assert DISPLAY_IOCS + "[U+0001]" in text
+    assert all(page.get("/Annots") is None for page in reader.pages)
+    assert report.to_json() == original_json
