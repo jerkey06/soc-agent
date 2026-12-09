@@ -42,6 +42,12 @@ puede reescribir la historia de un caso.
 
 ### Actualizar una instalación anterior
 
+Si ya tienes un clon, actualiza su remoto desde la carpeta del proyecto.
+
+```bash
+git remote set-url origin https://github.com/jerkey06/vigil.git
+```
+
 En una instalación por Python, crea un entorno virtual nuevo e instala desde
 este repositorio con `pip install .`. El paquete se llama `vigil-investigate`,
 su módulo es `vigil_investigate` y el comando principal es `vigil`. El
