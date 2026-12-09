@@ -130,10 +130,9 @@ def inspect_capture(path: Path) -> CaptureResult:
 def _publish(path: Path, result: CaptureResult) -> None:
     with tempfile.TemporaryDirectory(dir=path.parent) as stage:
         staged = Path(stage) / "data"
-        payload = {"status": result.status, "packets": result.packets}
-        if result.analysis is not None:
-            payload["analysis"] = result.analysis.model_dump(mode="json")
-        data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        data = json.dumps(result.document(), ensure_ascii=False, separators=(",", ":")).encode(
+            "utf-8"
+        )
         if len(data) > MAX_RESULT_BYTES:
             data = b'{"status":"output_limit","packets":null}'
         staged.write_bytes(data)
@@ -157,6 +156,9 @@ def process_next(queue: PcapQueue) -> bool:
             started.touch()
             result = inspect_capture(capture)
         _publish(output, result)
+        if not capture.exists():
+            # El cliente pudo cancelar entre la lectura de la captura y la publicación.
+            output.unlink(missing_ok=True)
         started.unlink(missing_ok=True)
         return True
     return False

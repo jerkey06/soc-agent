@@ -2,7 +2,9 @@
 
 import io
 import ipaddress
+import json
 import struct
+import subprocess
 import time
 from base64 import b64decode
 from pathlib import Path
@@ -185,6 +187,46 @@ def check_fields(analysis: CaptureAnalysis) -> None:
     assert tls_server.certificate_sha256 == [_CERTIFICATE_SHA256]
 
 
+def check_cli(frames: list[bytes], heuristics: list[bytes]) -> None:
+    with TemporaryDirectory() as temp:
+        path = Path(temp)
+        experiments = (
+            ("capture.pcap", pcap(frames), "ok"),
+            ("capture.pcapng", pcapng(heuristics), "ok"),
+            ("truncated.pcap", pcap(frames)[:-1], "invalid_capture"),
+            ("oversize.pcap", None, "too_large"),
+        )
+        for filename, data, status in experiments:
+            sample = path / filename
+            if data is None:
+                with sample.open("wb") as stream:
+                    stream.truncate(MAX_CAPTURE_BYTES + 1)
+            else:
+                sample.write_bytes(data)
+            process = subprocess.run(
+                ["soc", "analyze", str(sample), "--json"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            assert process.returncode == (0 if status == "ok" else 1), process.stderr
+            report = json.loads(process.stdout)
+            assert report["status"] == status
+            if status == "ok":
+                analysis = CaptureAnalysis.model_validate(report["analysis"])
+                if filename.endswith(".pcapng"):
+                    assert report["packets"] == len(heuristics)
+                    check_heuristics(analysis, heuristics)
+                else:
+                    assert report["packets"] == len(frames)
+                    check_fields(analysis)
+            assert sample.stat().st_size == (
+                len(data) if data is not None else MAX_CAPTURE_BYTES + 1
+            )
+            print("soc analyze", filename, status)
+
+
 def main() -> None:
     queue = PcapQueue()
     frames = capture_frames()
@@ -218,6 +260,7 @@ def main() -> None:
         job = f"{time.time_ns():020d}-{uuid4().hex}"
         source.replace(queue.inbox / f"{job}.pcap")
     check_result(queue, job, "PCAP fuera de límite", CaptureResult(CaptureStatus.TOO_LARGE))
+    check_cli(capture_frames(), frames)
 
 
 def check_result(queue: PcapQueue, job: str, label: str, expected: CaptureResult) -> CaptureResult:

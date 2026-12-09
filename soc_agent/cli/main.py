@@ -1,5 +1,4 @@
-"""Punto de entrada `soc`: sesión interactiva, `soc cases`, `soc verify`, `soc reputation`
-y `soc llm`.
+"""Punto de entrada de `soc` y sus comandos para el analista.
 
 Todo texto que viene de archivos o herramientas se imprime con markup=False: un nombre de
 archivo como "[red]…" no debe cambiar la salida.
@@ -18,7 +17,7 @@ from rich.text import Text
 
 from soc_agent import observability
 from soc_agent.app import attack as attack_app_uc
-from soc_agent.app import cases, investigations, models, reports, workspace
+from soc_agent.app import captures, cases, investigations, models, reports, workspace
 from soc_agent.app import intel as intel_app
 from soc_agent.app import timeline as timeline_app
 from soc_agent.app import verify as verify_app
@@ -327,6 +326,76 @@ def verify(
     else:
         _show_report(report)
     raise typer.Exit(0 if report.ok else 1)
+
+
+_CAPTURE_ERRORS = {
+    "invalid_capture": "Captura inválida o truncada. Se esperaba PCAP o PCAPNG.",
+    "too_large": "La captura supera el límite de 500 MB.",
+    "packet_limit": "La captura supera el límite de un millón de paquetes.",
+    "output_limit": "La salida del análisis supera el límite.",
+    "timeout": "TShark agotó el tiempo de procesamiento.",
+    "failed": "El ejecutor aislado no pudo completar el análisis.",
+}
+
+_FINDING_NAMES = {
+    "beaconing": "Actividad periódica",
+    "anomalous_dns": "Consulta DNS anómala",
+    "unusual_port": "Puerto de destino inusual",
+    "outbound_volume": "Volumen de salida",
+}
+
+
+@app.command()
+def analyze(
+    capture_path: Annotated[
+        Path, typer.Argument(help="Ruta de la captura PCAP o PCAPNG", dir_okay=False)
+    ],
+    json: Annotated[bool, typer.Option("--json", help="Análisis completo en JSON")] = False,
+) -> None:
+    """Analiza una captura local con TShark en el contenedor aislado."""
+    try:
+        result = captures.analyze(capture_path)
+    except ERRORS as e:
+        typer.echo(f"Error al analizar la captura. {e}", err=True)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(jsonlib.dumps(result.document(), ensure_ascii=False, indent=2))
+
+    analysis = result.analysis
+    if analysis is None:
+        if not json:
+            typer.echo(_CAPTURE_ERRORS[result.status], err=True)
+        raise typer.Exit(1)
+    if json:
+        return
+
+    console.print(
+        f"{result.packets} paquetes · {len(analysis.conversations)} conversaciones · "
+        f"{len(analysis.dns)} DNS · {len(analysis.http)} HTTP · {len(analysis.tls)} TLS",
+        markup=False,
+    )
+    console.print("Contenido cifrado no inspeccionado.", markup=False)
+    if analysis.limited:
+        console.print("Se alcanzaron límites en " + ", ".join(analysis.limited), markup=False)
+    if not analysis.findings:
+        console.print("Sin indicios en el tráfico observado.", markup=False)
+        return
+
+    table = Table("Indicio", "Detalle", "Tramas")
+    for item in analysis.findings:
+        if item.kind == "anomalous_dns":
+            detail = item.query_name
+        else:
+            detail = f"{item.source_ip} → {item.destination_ip}"
+            if item.kind in ("beaconing", "unusual_port"):
+                detail += f" · {item.transport.upper()}/{item.destination_port}"
+            if item.kind == "beaconing":
+                detail += f" · cada {item.period_ms} ms"
+            if item.kind == "outbound_volume":
+                detail += f" · {item.bytes_out} bytes"
+        table.add_row(_FINDING_NAMES[item.kind], Text(detail), ", ".join(map(str, item.packets)))
+    console.print(table)
 
 
 @app.command()

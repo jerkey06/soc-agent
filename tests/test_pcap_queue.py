@@ -83,3 +83,18 @@ def test_worker_terminates_timed_out_subprocess(tmp_path, monkeypatch):
     monkeypatch.setattr(worker, "TIMEOUT_SECONDS", 0.1)
     monkeypatch.setattr(worker, "_COMMAND", (sys.executable, "-c", "import time; time.sleep(10)"))
     assert worker.inspect_capture(capture) == CaptureResult(CaptureStatus.TIMEOUT)
+
+
+def test_worker_discards_a_result_published_after_client_timeout(capture_queue, monkeypatch):
+    queue = capture_queue
+    job_id = queue.submit(io.BytesIO(b"capture"))
+
+    def inspect_capture(path):
+        assert path.exists()
+        queue.discard(job_id)
+        return CaptureResult(CaptureStatus.OK, 0)
+
+    monkeypatch.setattr(worker, "inspect_capture", inspect_capture)
+    assert worker.process_next(queue)
+    assert queue.result(job_id) is None
+    assert list(queue.inbox.iterdir()) == list(queue.outbox.iterdir()) == []
