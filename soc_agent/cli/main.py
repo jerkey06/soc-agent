@@ -1,4 +1,5 @@
-"""Punto de entrada `soc`: sesión interactiva, `soc cases`, `soc verify` y `soc llm`.
+"""Punto de entrada `soc`: sesión interactiva, `soc cases`, `soc verify`, `soc reputation`
+y `soc llm`.
 
 Todo texto que viene de archivos o herramientas se imprime con markup=False: un nombre de
 archivo como "[red]…" no debe cambiar la salida.
@@ -17,6 +18,7 @@ from rich.text import Text
 
 from soc_agent import observability
 from soc_agent.app import cases, investigations, models, reports, workspace
+from soc_agent.app import intel as intel_app
 from soc_agent.app import timeline as timeline_app
 from soc_agent.app import verify as verify_app
 from soc_agent.domain.models import DataPolicy
@@ -438,6 +440,59 @@ def timeline(
     if page.next_cursor is not None:
         console.print("Cursor para la página siguiente")
         console.print(page.next_cursor.model_dump_json(), markup=False)
+
+
+_STATUS = {
+    "corroborated": "malicioso corroborado",
+    "suspicious": "sospechoso (una sola fuente)",
+    "no_detections": "sin detecciones",
+    "unknown": "desconocido",
+    "unverified": "no verificado",
+}
+
+
+@app.command()
+def reputation(
+    ioc: Annotated[str, typer.Argument(help="IP, dominio, URL, hash o correo (admite hxxp, [.])")],
+    permitir_parametros: Annotated[
+        bool,
+        typer.Option(
+            "--permitir-parametros", help="Aprueba enviar una URL con parámetros o fragmento"
+        ),
+    ] = False,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Consulta la reputación de un IOC en los proveedores de SOC_INTEL_PROVIDERS."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                result = intel_app.check_reputation(conn, ioc, permitir_parametros)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+    if json:
+        typer.echo(result.model_dump_json(indent=2))
+        return
+    console.print(f"{result.ioc_kind} {result.ioc_value}", markup=False, highlight=False)
+    table = Table("Proveedor", "Veredicto", "Detecciones", "Referencia")
+    for v in result.providers:
+        hits = (
+            "—" if v.detections is None else f"{v.detections}" + (f"/{v.total}" if v.total else "")
+        )
+        table.add_row(
+            v.provider + (" (caché)" if v.cached else ""),
+            v.verdict.value,
+            hits,
+            Text(v.reference or v.error or "—"),
+        )
+    console.print(table)
+    console.print(f"Estado agregado: [bold]{_STATUS[result.status]}[/bold]", highlight=False)
+    for line in (*result.discrepancies, *result.limitations):
+        console.print(line, markup=False, highlight=False)
 
 
 @app.command()
