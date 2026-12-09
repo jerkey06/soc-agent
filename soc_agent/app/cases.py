@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from pydantic import BaseModel, JsonValue
 from sqlalchemy.engine import Connection
 
-from soc_agent.core import assessment, policy, states
+from soc_agent.core import assessment, intel, policy, states
 from soc_agent.core.findings import validate_finding
 from soc_agent.core.playbook_runner import PlaybookResult, run_playbook
 from soc_agent.core.tools import ToolRunner, default_registry
@@ -129,6 +129,14 @@ def add_artifact(
     with log_context(case_id=case_id):
         log.info("original añadido", extra={"artifact_id": item.id, "size_bytes": size})
     return item
+
+
+def approve_intel_lookup(
+    conn: Connection, case_id: str, ioc_id: str, analyst: str, reason: str | None = None
+) -> str:
+    """Aprueba consultar fuera un IOC que lo requiere; devuelve su valor."""
+    _writable(conn, case_id)
+    return intel.approve_lookup(conn, case_id, ioc_id, analyst, reason).value
 
 
 def run_tool(

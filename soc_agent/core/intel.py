@@ -9,6 +9,7 @@ informe debe decir ("no verificado"), no un error del agente.
 """
 
 import logging
+import secrets
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -18,8 +19,10 @@ from pydantic import ValidationError
 from sqlalchemy.engine import Connection
 
 from soc_agent.domain.intel import AggregateVerdict, IntelVerdict, ProviderVerdict, aggregate
-from soc_agent.storage.tables import intel_result
+from soc_agent.evidence import ledger
+from soc_agent.storage.tables import evidence, human_action, intel_result
 from soc_agent.tools.intel import IntelProvider, ProviderError
+from soc_agent.tools.intel.guards import blocked, internal_suffixes
 from soc_agent.tools.ioc import Ioc
 
 log = logging.getLogger(__name__)
@@ -168,3 +171,75 @@ def reputation(
         raise ValueError("no hay proveedores de inteligencia configurados")
     verdicts = [lookup(conn, p, ioc, now, sleep) for p in providers]
     return aggregate(verdicts, local_evidence)
+
+
+# --- IOC del caso y aprobaciones (H3-06) ---
+
+APPROVAL = "intel_lookup_approved"
+
+
+def find_ioc(conn: Connection, case_id: str, ioc_id: str) -> Ioc | None:
+    """Busca el IOC en las evidencias de ioc.extract del caso (la más reciente)."""
+    row = conn.execute(
+        sa.select(evidence.c.content)
+        .where(
+            evidence.c.investigation_id == case_id,
+            evidence.c.kind == "ioc.extract.output",
+            evidence.c.content["iocs"].contains([{"id": ioc_id}]),
+        )
+        .order_by(evidence.c.created_at.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    found = next((i for i in row.content["iocs"] if i.get("id") == ioc_id), None)
+    return Ioc.model_validate(found) if found else None
+
+
+def lookup_approved(conn: Connection, case_id: str, ioc_id: str) -> bool:
+    return (
+        conn.execute(
+            sa.select(sa.literal(1)).where(
+                human_action.c.investigation_id == case_id,
+                human_action.c.action == f"{APPROVAL}:{ioc_id}",
+            )
+        ).first()
+        is not None
+    )
+
+
+def approve_lookup(
+    conn: Connection, case_id: str, ioc_id: str, analyst: str, reason: str | None = None
+) -> Ioc:
+    """Un analista aprueba consultar fuera un IOC que lo requiere (URL con parámetros).
+
+    No anula las salvaguardas: una IP no pública o un dominio interno no se aprueba nunca.
+    """
+    if not analyst:
+        raise ValueError("Aprobar una consulta externa requiere un analista")
+    ioc = find_ioc(conn, case_id, ioc_id)
+    if ioc is None:
+        raise LookupError(f"{ioc_id} no es un IOC extraído en el caso {case_id}")
+    if why := blocked(ioc, internal_suffixes()):
+        raise ValueError(f"{ioc_id} nunca se consulta fuera: {why}")
+    if lookup_approved(conn, case_id, ioc_id):
+        return ioc
+    now = datetime.now(UTC)
+    conn.execute(
+        sa.insert(human_action).values(
+            id=f"HA-{secrets.token_hex(6)}",
+            investigation_id=case_id,
+            user=analyst,
+            action=f"{APPROVAL}:{ioc_id}",
+            reason=reason,
+            created_at=now,
+        )
+    )
+    ledger.append(
+        conn,
+        case_id,
+        APPROVAL,
+        {"ioc_id": ioc_id, "kind": ioc.kind, "value": ioc.value, "by": analyst, "reason": reason},
+        created_at=now,
+    )
+    return ioc

@@ -67,7 +67,7 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
 - `SOC_DATA_POLICY=remote` hace que los casos nuevos nazcan en remoto.
 - Un proveedor nuevo declara `remote`; si no lo declara, se trata como remoto.
 
-**Inteligencia de amenazas:** cada proveedor implementa `IntelProvider` (`soc_agent/tools/intel/__init__.py`) y se consulta solo a través de `core.intel.lookup`, que aplica caché, cuota y reintentos y guarda cada petición en `intel_result`.
+**Inteligencia de amenazas:** desactivada mientras `SOC_INTEL_PROVIDERS` esté vacío (`otx`, `virustotal`, separados por comas). Cada proveedor implementa `IntelProvider` (`soc_agent/tools/intel/__init__.py`) y se consulta solo a través de `core.intel.lookup`, que aplica caché, cuota y reintentos y guarda cada petición en `intel_result`.
 - **AlienVault OTX** (`tools/intel/otx.py`): `OTX_API_KEY` es opcional, porque la API también responde sin clave.
   - Una validación `whitelist` o un falso positivo declarado → `clean`.
   - Uno o más pulses → `suspicious`. OTX no da veredicto y sus pulses incluyen indicadores benignos.
@@ -77,7 +77,12 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
   - Veredicto según `last_analysis_stats`: 3 o más motores `malicious` → `malicious`; algún `malicious` o `suspicious` → `suspicious`; analizado sin detecciones → `clean`; sin análisis o 404 → `unknown`.
   - Solo se consultan IOC: nunca se suben archivos ni URL para analizar.
   - **Términos de uso:** la [API pública](https://docs.virustotal.com/reference/public-vs-premium-api) prohíbe el uso en productos comerciales y en flujos de negocio que no aporten archivos nuevos. Que SOC Agent sea de código abierto no te exime: si lo usas en un SOC corporativo, necesitas una licencia de VirusTotal que lo permita. La responsabilidad es de quien pone la clave.
-- Lo consultado sale a un servicio externo: solo IOC sintéticos o públicos en desarrollo. Las salvaguardas que impiden consultar IP privadas o dominios internos llegan con H3-06.
+- **`intel.lookup`** recibe solo IDs `IOC-…` que `ioc.extract` dejó como evidencia del caso, nunca texto libre. Antes de consultar aplica las salvaguardas de `tools/intel/guards.py`:
+  - Las IP no públicas (privadas, reservadas, de documentación) nunca salen.
+  - Los dominios internos nunca salen: los sufijos de red local (`local`, `internal`, `lan`, `corp`, `home.arpa`…) y los de `SOC_INTERNAL_DOMAINS`.
+  - Una URL con parámetros o fragmento necesita que un analista la apruebe con `/aprobar IOC-…`; queda en `human_action` y en el ledger. La aprobación no levanta los bloqueos anteriores.
+  - Solo se consultan valores; nunca se envía un archivo.
+- Lo consultado sale a un servicio externo: solo IOC sintéticos o públicos en desarrollo.
 
 **Límites por investigación:** `SOC_MAX_TOOL_CALLS` (30 por defecto) y `SOC_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.
 - Las llamadas a herramientas rechazadas también cuentan.

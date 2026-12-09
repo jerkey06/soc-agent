@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from soc_agent.domain.models import ToolStatus
 
 if TYPE_CHECKING:
+    from soc_agent.domain.intel import AggregateVerdict
+    from soc_agent.tools.ioc import Ioc
     from soc_agent.tools.logs.query import QueryIn, QueryPage
 
 Permission = Literal["read", "write", "restricted"]
@@ -62,6 +64,23 @@ class ToolContext(Protocol):
 
     def query_logs(self, args: "QueryIn") -> "QueryPage":
         """Lee una página de eventos del caso si la herramienta tiene esa capacidad."""
+        ...
+
+    # Capacidades de intel.lookup (H3-06); el ejecutor las da solo a esa herramienta.
+    def find_ioc(self, ioc_id: str) -> "Ioc | None":
+        """El IOC con ese ID entre los que extrajo ioc.extract en este caso."""
+        ...
+
+    def lookup_approved(self, ioc_id: str) -> bool:
+        """Si un analista aprobó consultar fuera este IOC."""
+        ...
+
+    def intel_available(self) -> bool:
+        """Si hay proveedores de inteligencia activados."""
+        ...
+
+    def reputation(self, ioc: "Ioc") -> "AggregateVerdict":
+        """Consulta el IOC en los proveedores activados y agrega los veredictos."""
         ...
 
 
