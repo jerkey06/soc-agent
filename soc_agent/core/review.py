@@ -148,7 +148,7 @@ def decide(
 
 
 def finalize(
-    conn: Connection, case_id: str, reports: dict[str, str], key: Ed25519PrivateKey
+    conn: Connection, case_id: str, reports: dict[str, str], signer: Ed25519PrivateKey
 ) -> LedgerEntry:
     """Guarda la versión final de cada idioma, registra sus hashes y firma esa entrada (H5-06).
 
@@ -176,7 +176,7 @@ def finalize(
         conn,
         case_id,
         "report_signature",
-        signing.sign(key, case_id, entry.seq, entry.entry_hash),
+        signing.sign(signer, case_id, entry.seq, entry.entry_hash),
         created_at=now,
     )
     return entry

@@ -72,7 +72,7 @@ def decide_case(
             f"El caso {case_id} está {case.state}: solo se revisa un caso analizado"
         )
     validate_report(*([reports.build_incident_report(conn, case_id)] * 2))
-    key = signing.private_key_from_env()  # antes de cambiar nada
+    signer = signing.private_key_from_env()  # antes de cambiar nada
     with conn.begin_nested():
         case = review.decide(conn, case_id, analyst, _TARGETS[decision], reason)
         finals = {}
@@ -80,5 +80,5 @@ def decide_case(
             report = reports.build_incident_report(conn, case_id, language=language)
             validate_report(report, report)
             finals[language] = report.to_json()
-        review.finalize(conn, case_id, finals, key)
+        review.finalize(conn, case_id, finals, signer)
     return case
