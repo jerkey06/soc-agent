@@ -21,8 +21,10 @@ import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy.engine import Connection
 
+from soc_agent.core import intel
 from soc_agent.core import limits as case_limits
 from soc_agent.core.events import query_events
+from soc_agent.domain.intel import AggregateVerdict
 from soc_agent.domain.models import ToolStatus
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
@@ -31,6 +33,9 @@ from soc_agent.storage.tables import artifact, evidence, tool_run
 from soc_agent.tools import artifact as artifact_tool
 from soc_agent.tools import ioc as ioc_tool
 from soc_agent.tools.contract import Permission, ToolFn, ToolOutput, ToolResult, ToolSpec
+from soc_agent.tools.intel import IntelProvider
+from soc_agent.tools.intel import lookup as intel_tool
+from soc_agent.tools.ioc import Ioc
 from soc_agent.tools.logs import query as logs_query
 
 log = logging.getLogger(__name__)
@@ -67,6 +72,7 @@ def default_registry() -> ToolRegistry:
     registry.register(artifact_tool.SPEC, artifact_tool.describe)
     registry.register(logs_query.SPEC, logs_query.query)
     registry.register(ioc_tool.SPEC, ioc_tool.extract)
+    registry.register(intel_tool.SPEC, intel_tool.lookup)
     return registry
 
 
@@ -104,6 +110,12 @@ def _reads_logs(fn: ToolFn, args: Any) -> bool:
     return fn is logs_query.query or (fn is ioc_tool.extract and args.artifact_id is None)
 
 
+def _needs_connection(fn: ToolFn, args: Any) -> bool:
+    # shortcut: intel.lookup corre en este hilo (caché y cuota en la base) y su tiempo
+    # máximo no se aplica; lo acotan MAX_IOCS, los reintentos y la espera de cuota.
+    return _reads_logs(fn, args) or fn is intel_tool.lookup
+
+
 def _new_id(prefix: str) -> str:
     return f"{prefix}-{secrets.token_hex(6)}"
 
@@ -118,11 +130,13 @@ class _CaseArtifacts:
         by_id: dict[str, str],
         store: ArtifactStore,
         read_page: Callable[[logs_query.QueryIn], logs_query.QueryPage] | None = None,
+        intel_access: tuple[Connection, Callable[[], list[IntelProvider]]] | None = None,
     ) -> None:
         self.case_id = case_id
         self._by_id = by_id
         self._store = store
         self._read_page = read_page
+        self._intel = intel_access
 
     def open_artifact(self, artifact_id: str) -> BinaryIO:
         sha256 = self._by_id.get(artifact_id)
@@ -135,6 +149,24 @@ class _CaseArtifacts:
             raise PermissionError("la herramienta no tiene acceso a consultas de logs")
         return self._read_page(args)
 
+    def _intel_access(self) -> tuple[Connection, Callable[[], list[IntelProvider]]]:
+        if self._intel is None:
+            raise PermissionError("la herramienta no tiene acceso a inteligencia de amenazas")
+        return self._intel
+
+    def find_ioc(self, ioc_id: str) -> Ioc | None:
+        return intel.find_ioc(self._intel_access()[0], self.case_id, ioc_id)
+
+    def lookup_approved(self, ioc_id: str) -> bool:
+        return intel.lookup_approved(self._intel_access()[0], self.case_id, ioc_id)
+
+    def intel_available(self) -> bool:
+        return bool(self._intel_access()[1]())
+
+    def reputation(self, ioc: Ioc) -> AggregateVerdict:
+        conn, providers = self._intel_access()
+        return intel.reputation(conn, providers(), ioc)
+
 
 class ToolRunner:
     def __init__(
@@ -143,11 +175,19 @@ class ToolRunner:
         store: ArtifactStore,
         allowed: frozenset[Permission] = frozenset({"read"}),
         limits: case_limits.Limits | None = None,
+        intel_providers: list[IntelProvider] | None = None,
     ) -> None:
         self.registry = registry
         self.store = store
         self.allowed = allowed
         self.limits = limits or case_limits.Limits.from_env()
+        self._intel_providers = intel_providers
+
+    def _providers(self) -> list[IntelProvider]:
+        # Se leen al usarse: una configuración errónea falla en intel.lookup, no al arrancar.
+        if self._intel_providers is None:
+            self._intel_providers = intel_tool.providers_from_env()
+        return self._intel_providers
 
     def run(
         self, conn: Connection, case_id: str, tool_name: str, arguments: dict[str, Any]
@@ -205,7 +245,11 @@ class ToolRunner:
                 return query_events(conn, case_id, filters, spec.timeout_s)
 
             ctx = _CaseArtifacts(
-                case_id, by_id, self.store, read_page if _reads_logs(fn, args) else None
+                case_id,
+                by_id,
+                self.store,
+                read_page if _reads_logs(fn, args) else None,
+                (conn, self._providers) if fn is intel_tool.lookup else None,
             )
             out = self._execute(spec, fn, args, ctx)
             log.info(
@@ -275,7 +319,7 @@ class ToolRunner:
 
         pool = None
         try:
-            if _reads_logs(fn, args):
+            if _needs_connection(fn, args):
                 # La misma transacción ve los eventos recién ingeridos. PostgreSQL limita la consulta.
                 out = fn(args, ctx)
             else:

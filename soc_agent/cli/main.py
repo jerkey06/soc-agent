@@ -34,6 +34,7 @@ HELP = """Comandos:
   /adjuntar <ruta>  añade un original al caso y ejecuta artifact.describe
   /estado           estado, originales, herramientas ejecutadas y evidencias
   /politica [local|remoto]  muestra o cambia a qué proveedores LLM pueden ir los datos
+  /aprobar <IOC-…>  aprueba consultar fuera una URL con parámetros (intel.lookup)
   /verificar        verifica el ledger y los originales del caso
   /casos            lista los casos recientes
   /ayuda            esta ayuda
@@ -96,6 +97,7 @@ class Session:
             "/adjuntar": self.attach,
             "/estado": self.status,
             "/politica": self.policy,
+            "/aprobar": self.approve,
             "/verificar": self.verify,
             "/casos": self.recent,
             "/ayuda": lambda _: console.print(HELP, markup=False, highlight=False),
@@ -179,6 +181,14 @@ class Session:
             console.print(
                 "Los datos del caso pueden ir a proveedores remotos: solo datos sintéticos."
             )
+
+    def approve(self, arg: str) -> None:
+        if not arg:
+            raise ValueError("Uso: /aprobar <IOC-…>")
+        case_id = self._case()
+        with self.ws.transaction() as conn:
+            value = cases.approve_intel_lookup(conn, case_id, arg.strip(), _analyst())
+        console.print(f"Aprobada la consulta externa de {arg.strip()}: {value}", markup=False)
 
     def verify(self, _: str) -> None:
         case_id = self._case()
