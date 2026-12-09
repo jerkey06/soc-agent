@@ -42,11 +42,11 @@ class Severity(StrEnum):
 
 
 class DataPolicy(StrEnum):
-    """Qué proveedores LLM pueden recibir datos del caso (diseño técnico §9).
-
-    "Remoto con seudonimización" llega con H3-13."""
+    """Qué proveedores LLM pueden recibir datos del caso (diseño técnico §9)."""
 
     LOCAL = "local"  # solo modelos que corren en la máquina
+    # remoto, pero usuarios, equipos, correos, IP internas y dominios internos con seudónimo
+    REMOTE_PSEUDONYMIZED = "remote_pseudonymized"
     REMOTE = "remote"  # remoto completo, autorizado por el analista
 
 

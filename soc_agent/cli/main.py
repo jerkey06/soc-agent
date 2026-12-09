@@ -38,7 +38,8 @@ HELP = """Comandos:
   /abrir <caso>     abre un caso existente
   /adjuntar <ruta>  añade un original al caso y ejecuta artifact.describe
   /estado           estado, originales, herramientas ejecutadas y evidencias
-  /politica [local|remoto]  muestra o cambia a qué proveedores LLM pueden ir los datos
+  /politica [local|seudonimizado|remoto]
+                    muestra o cambia a qué proveedores LLM pueden ir los datos
   /aprobar <IOC-…>  aprueba consultar fuera una URL con parámetros (intel.lookup)
   /verificar        verifica el ledger y los originales del caso
   /casos            lista los casos recientes
@@ -46,8 +47,18 @@ HELP = """Comandos:
   /salir            termina (también Ctrl-D)"""
 
 
-_POLICY_NAMES = {DataPolicy.LOCAL: "solo local", DataPolicy.REMOTE: "remoto"}
-_POLICY_ARGS = {"local": DataPolicy.LOCAL, "remoto": DataPolicy.REMOTE, "remote": DataPolicy.REMOTE}
+_POLICY_NAMES = {
+    DataPolicy.LOCAL: "solo local",
+    DataPolicy.REMOTE_PSEUDONYMIZED: "remoto con seudonimización",
+    DataPolicy.REMOTE: "remoto",
+}
+_POLICY_ARGS = {
+    "local": DataPolicy.LOCAL,
+    "seudonimizado": DataPolicy.REMOTE_PSEUDONYMIZED,
+    "remote_pseudonymized": DataPolicy.REMOTE_PSEUDONYMIZED,
+    "remoto": DataPolicy.REMOTE,
+    "remote": DataPolicy.REMOTE,
+}
 
 
 def _analyst() -> str:
@@ -178,13 +189,18 @@ class Session:
             return
         target = _POLICY_ARGS.get(arg.lower())
         if target is None:
-            raise ValueError("Uso: /politica [local|remoto]")
+            raise ValueError("Uso: /politica [local|seudonimizado|remoto]")
         with self.ws.transaction() as conn:
             case = cases.set_data_policy(conn, case_id, target, _analyst())
         console.print(f"Política de datos de {case.id}: {_POLICY_NAMES[target]}", markup=False)
         if target is DataPolicy.REMOTE:
             console.print(
                 "Los datos del caso pueden ir a proveedores remotos: solo datos sintéticos."
+            )
+        elif target is DataPolicy.REMOTE_PSEUDONYMIZED:
+            console.print(
+                "Usuarios, equipos, correos, IP internas y dominios internos salen con "
+                "seudónimo; el resto del texto sale tal cual: solo datos sintéticos."
             )
 
     def approve(self, arg: str) -> None:

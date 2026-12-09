@@ -60,11 +60,24 @@ soc llm "Resume en una línea: 214 fallos de acceso SSH desde 203.0.113.7" --mod
 soc llm "…" --model google/gemini-2.5-flash --json   # tokens y costo en millonésimas de crédito
 ```
 
+**Modelo local:** `SOC_LLM_PROVIDER=local` usa un servidor con la API de chat completions de OpenAI: Ollama, llama.cpp, vLLM o LM Studio (`soc_agent/llm/local.py`).
+- `SOC_LOCAL_LLM_URL` es por defecto `http://127.0.0.1:11434/v1/chat/completions` (Ollama).
+- `SOC_LLM_MODEL` es el nombre del modelo en ese servidor, por ejemplo `llama3.1:8b`.
+- `SOC_LOCAL_LLM_API_KEY` es opcional.
+- Solo cuenta como local un servidor en loopback (`localhost`, `127.0.0.0/8`, `::1`). Cualquier otro host, incluido un contenedor de Docker por nombre, se trata como remoto, y la política `local` lo bloquea.
+
 Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, cada llamada queda en el ledger como `llm_call` (`core/model_calls.py`), con modelo, versión del prompt, tokens, costo y hashes de la petición y la respuesta. Para pruebas sin red, `RecordingProvider` graba respuestas reales en un JSONL y `ReplayProvider` las repite (`soc_agent/llm/recorded.py`). Un proveedor nuevo implementa `LLMProvider.complete` (`soc_agent/llm/base.py`) y se añade en `provider_from_env`.
 
-**Política de datos por caso:** `local` (por defecto) o `remote`. Con `local`, `call_model` bloquea cualquier proveedor remoto (OpenRouter incluido) antes de enviar nada: registra la llamada como `blocked`, pausa el caso y lanza `PolicyViolation`.
-- Solo un analista la cambia, con `/politica remoto` en la sesión; queda en `human_action` y en el ledger.
-- `SOC_DATA_POLICY=remote` hace que los casos nuevos nazcan en remoto.
+**Política de datos por caso:** `local` (por defecto), `remote_pseudonymized` o `remote`. Con `local`, `call_model` bloquea cualquier proveedor remoto (OpenRouter incluido) antes de enviar nada: registra la llamada como `blocked`, pausa el caso y lanza `PolicyViolation`.
+- Con `remote_pseudonymized`, `call_model` reemplaza por seudónimos (`USER-1`, `HOST-2`, `IP-1`…) antes de enviar a un proveedor remoto (`core/pseudonyms.py`):
+  - los usuarios y equipos de los eventos y de la alerta del caso;
+  - los correos;
+  - las IP no públicas;
+  - los dominios internos (`SOC_INTERNAL_DOMAINS` y los sufijos de siempre).
+- Con esa política, la respuesta se restaura antes de usarla y el `llm_call` del ledger anota cuántos seudónimos hubo.
+- No cubre los nombres que solo aparecen en texto libre, ni las IPv6. Las IP públicas y los hashes salen tal cual, porque son los IOC que se analizan.
+- Solo un analista cambia la política, con `/politica local|seudonimizado|remoto` en la sesión; queda en `human_action` y en el ledger.
+- `SOC_DATA_POLICY=remote` (o `remote_pseudonymized`) hace que los casos nuevos nazcan con esa política.
 - Un proveedor nuevo declara `remote`; si no lo declara, se trata como remoto.
 
 **Inteligencia de amenazas:** desactivada mientras `SOC_INTEL_PROVIDERS` esté vacío (`otx`, `virustotal`, separados por comas). Cada proveedor implementa `IntelProvider` (`soc_agent/tools/intel/__init__.py`) y se consulta solo a través de `core.intel.lookup`, que aplica caché, cuota y reintentos y guarda cada petición en `intel_result`.

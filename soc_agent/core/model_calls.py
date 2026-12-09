@@ -3,7 +3,9 @@
 Se registran proveedor, modelo, versión del prompt, tokens, costo y los hashes de la
 petición y la respuesta, también cuando la llamada falla: los datos pudieron salir igual.
 Los límites por investigación (H1-12) suman los tokens de estas entradas. Antes de cada
-llamada se aplican la política de datos del caso (H1-13) y el presupuesto de tokens.
+llamada se aplican la política de datos del caso (H1-13) y el presupuesto de tokens. Con la
+política remote_pseudonymized y un proveedor remoto, los mensajes salen seudonimizados y la
+respuesta se restaura antes de devolverla (H3-13).
 """
 
 import hashlib
@@ -16,7 +18,8 @@ from pydantic import BaseModel
 from sqlalchemy.engine import Connection
 
 from soc_agent.core import limits as case_limits
-from soc_agent.core import policy, states
+from soc_agent.core import policy, pseudonyms, states
+from soc_agent.domain.models import DataPolicy
 from soc_agent.evidence import ledger
 from soc_agent.llm.base import LLMError, LLMProvider, LLMResponse, Message, ToolDef, request_key
 from soc_agent.observability import log_context
@@ -64,8 +67,18 @@ def call_model(
             log.warning("llamada al modelo bloqueada", extra=record)
             case_limits.pause(conn, case_id, reason)
             raise error(reason)
+        masker = None
+        sent = messages
+        if case.data_policy is DataPolicy.REMOTE_PSEUDONYMIZED and getattr(
+            provider, "remote", True
+        ):
+            masker = pseudonyms.Pseudonymizer(pseudonyms.known_entities(conn, case_id))
+            sent = masker.messages(messages)
+            record["pseudonyms"] = len(masker.forward)
         try:
-            response = provider.complete(messages, tools, response_schema)
+            response = provider.complete(sent, tools, response_schema)
+            if masker is not None:
+                response = masker.restore(response)
         except LLMError as e:
             record |= {
                 "provider": provider.name,

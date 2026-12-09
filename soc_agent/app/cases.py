@@ -58,7 +58,9 @@ def default_policy() -> DataPolicy:
     try:
         return DataPolicy(raw)
     except ValueError:
-        raise ValueError(f"SOC_DATA_POLICY debe ser local o remote: {raw!r}") from None
+        raise ValueError(
+            f"SOC_DATA_POLICY debe ser local, remote_pseudonymized o remote: {raw!r}"
+        ) from None
 
 
 def open_case(

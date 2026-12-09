@@ -5,6 +5,7 @@ API compatible con chat completions de OpenAI. Referencia: https://openrouter.ai
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from decimal import Decimal, InvalidOperation
@@ -40,7 +41,8 @@ def _urllib_post(
         return e.code, e.read()
     except (urllib.error.URLError, TimeoutError) as e:
         reason = getattr(e, "reason", e)
-        raise LLMError(f"no se pudo contactar con OpenRouter: {reason}") from None
+        host = urllib.parse.urlsplit(url).hostname
+        raise LLMError(f"no se pudo contactar con {host}: {reason}") from None
 
 
 def _message(m: Message) -> dict[str, Any]:
@@ -78,6 +80,7 @@ def _cost_micro(cost: Any) -> int | None:
 
 class OpenRouterProvider:
     name = "openrouter"
+    label = "OpenRouter"  # en los mensajes de error
     remote = True
 
     def __init__(
@@ -96,7 +99,18 @@ class OpenRouterProvider:
         self._url = url
 
     def __repr__(self) -> str:  # sin la clave
-        return f"OpenRouterProvider(model={self.model!r})"
+        return f"{type(self).__name__}(model={self.model!r})"
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "X-Title": "SOC Agent",
+        }
+
+    def _routing(self, body: dict[str, Any]) -> None:
+        # Solo proveedores que soporten herramientas o salida estructurada, sin degradar.
+        body["provider"] = {"require_parameters": True}
 
     def complete(
         self,
@@ -117,32 +131,24 @@ class OpenRouterProvider:
                 },
             }
         if tools or response_schema is not None:
-            # Solo proveedores que soporten herramientas o salida estructurada, sin degradar.
-            body["provider"] = {"require_parameters": True}
+            self._routing(body)
 
         status, raw = self._post(
-            self._url,
-            {
-                "Authorization": f"Bearer {self._api_key}",
-                "Content-Type": "application/json",
-                "X-Title": "SOC Agent",
-            },
-            json.dumps(body).encode(),
-            self._timeout,
+            self._url, self._headers(), json.dumps(body).encode(), self._timeout
         )
         try:
             data = json.loads(raw)
         except ValueError:
-            raise LLMError(f"OpenRouter respondió HTTP {status} sin JSON") from None
+            raise LLMError(f"{self.label} respondió HTTP {status} sin JSON") from None
         if not isinstance(data, dict):
-            raise LLMError(f"OpenRouter respondió HTTP {status} con un formato inesperado")
+            raise LLMError(f"{self.label} respondió HTTP {status} con un formato inesperado")
 
         # Los errores pueden llegar con HTTP 200 en el cuerpo o en la primera opción.
         choices = data.get("choices") or [{}]
         error = data.get("error") or choices[0].get("error")
         if status != 200 or error:
             message = error.get("message", "") if isinstance(error, dict) else str(error or "")
-            raise LLMError(f"OpenRouter HTTP {status}: {message[:300] or 'error sin detalle'}")
+            raise LLMError(f"{self.label} HTTP {status}: {message[:300] or 'error sin detalle'}")
 
         try:
             choice = choices[0]
@@ -156,7 +162,7 @@ class OpenRouterProvider:
                 for c in msg.get("tool_calls") or []
             ]
         except (KeyError, TypeError, IndexError):
-            raise LLMError("OpenRouter respondió con un formato inesperado") from None
+            raise LLMError(f"{self.label} respondió con un formato inesperado") from None
 
         usage = data.get("usage") or {}
         content = msg.get("content")
