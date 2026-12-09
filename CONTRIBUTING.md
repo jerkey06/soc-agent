@@ -90,6 +90,7 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
 - Las tácticas salen del bundle, nunca de una lista escrita a mano.
 - Un ID inexistente, obsoleto o revocado en la versión del caso se rechaza.
 - Estados del mapeo: `proposed` (sin evidencias), `supported` (con evidencias del caso) y `confirmed` (solo un analista, y solo si está respaldado).
+- `soc attack telemetry <caso>` sugiere, por técnica mapeada, los data components y fuentes de registro que usan sus Detection Strategies y Analytics (ATT&CK v18+) y que los eventos del caso no cubren. Qué cubre cada parser está en `PARSER_COMPONENTS` (`core/attack.py`): actualízalo al añadir un parser. Son sugerencias y no cambian la confianza.
 
 **Límites por investigación:** `SOC_MAX_TOOL_CALLS` (30 por defecto) y `SOC_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.
 - Las llamadas a herramientas rechazadas también cuentan.
