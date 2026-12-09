@@ -110,9 +110,10 @@ def test_app_user_is_created_in_vigil_app_and_its_password_rotated(engine):
     owner_url = engine.url.render_as_string(hide_password=False)
     user = "vigil_app_prueba"
     try:
-        database.ensure_app_user(owner_url, "primera-clave_1", user)
-        database.ensure_app_user(owner_url, "segunda-clave_2", user)  # ya existe: ALTER
-        app_url = engine.url.set(username=user, password="segunda-clave_2")
+        first, rotated = "primera-prueba_1", "segunda-prueba_2"  # solo en la base de pruebas
+        database.ensure_app_user(owner_url, first, user)
+        database.ensure_app_user(owner_url, rotated, user)  # ya existe: ALTER
+        app_url = engine.url.set(username=user, password=rotated)
         app_engine = sa.create_engine(app_url)
         with app_engine.connect() as conn:
             member = "SELECT pg_has_role(current_user, 'vigil_app', 'member')"
