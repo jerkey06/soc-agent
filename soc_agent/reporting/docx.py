@@ -13,7 +13,14 @@ from docx.shared import Inches, Pt, RGBColor
 from soc_agent.reporting.defang import defang
 from soc_agent.reporting.docx_template import render_template, xml_text
 from soc_agent.reporting.models import IncidentReport
-from soc_agent.reporting.presentation import LABELS, OUTCOMES, TITLES, VALUES, field_text
+from soc_agent.reporting.presentation import (
+    LABELS,
+    OUTCOMES,
+    TITLES,
+    VALUES,
+    field_text,
+    warning_lines,
+)
 
 _EVIDENCE_FIELDS = {
     "artifacts": {"__all__": {"investigation_id"}},
@@ -102,6 +109,8 @@ class _ReportDocument:
 
     def _timeline(self, report: IncidentReport) -> None:
         timeline = report.investigation_timeline
+        for warning in warning_lines(report, timeline=True):
+            self.document.add_paragraph(xml_text(defang(warning)))
         for event in timeline.events:
             zone = VALUES[event.tz_source.value][self.lang]
             outcome = OUTCOMES.get(event.status_id, OUTCOMES[0])[self.lang]
@@ -156,6 +165,8 @@ class _ReportDocument:
         self._heading("investigation_limitations")
         for limitation in values["investigation_limitations"] or [self._label("empty")]:
             self.document.add_paragraph(xml_text(defang(limitation)))
+        for warning in warning_lines(report, timeline=False):
+            self.document.add_paragraph(xml_text(defang(warning)))
         self._heading("conclusion")
         self._fields(values["conclusion"])
 

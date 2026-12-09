@@ -710,6 +710,8 @@ def timeline(
     console.print(table)
     if any(item.tz_source == "assumed" for item in page.events):
         console.print("Zona desconocida en algunos registros. Se supuso UTC al normalizarlos.")
+    for warning in page.warnings:
+        console.print(f"Advertencia · {warning.detail}", markup=False)
     if page.next_cursor is not None:
         console.print("Cursor para la página siguiente")
         console.print(page.next_cursor.model_dump_json(), markup=False)
@@ -894,6 +896,8 @@ def _show_review(view: review_app.ReviewView) -> None:
         console.print(f"Escalamiento recomendado · {reason}", markup=False)
     for issue in view.report_issues:
         console.print(f"Bloquea la aprobación · {issue}", markup=False)
+    for warning in view.report_warnings:
+        console.print(f"Advertencia · {warning.detail}", markup=False)
 
 
 @app.command()

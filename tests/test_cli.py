@@ -177,6 +177,10 @@ def test_timeline_paginates_utc_order_and_keeps_source_times(conn, monkeypatch, 
     other = states.create(conn)
     foreign = cases.add_artifact(conn, store, other.id, sample)
     ingest(conn, store, other.id, foreign.id, "linux_auth", year=2026)
+    reference = tmp_path / "reference.jsonl"
+    reference.write_text('{"timestamp":"2026-12-08T13:01:00Z","user":"ana"}', encoding="utf-8")
+    second_artifact = cases.add_artifact(conn, store, case_id, reference)
+    ingest(conn, store, case_id, second_artifact.id, "app_json")
     previous = ledger.entries(conn, case_id)
 
     args = ["timeline", case_id, "--json", "--limit", "2"]
@@ -192,7 +196,9 @@ def test_timeline_paginates_utc_order_and_keeps_source_times(conn, monkeypatch, 
     second = runner.invoke(app, [*args, "--cursor", json.dumps(page["next_cursor"])])
     assert second.exit_code == 0, second.output
     tail = json.loads(second.output)
-    (event,) = tail["events"]
+    event, last = tail["events"]
+    assert last["artifact_id"] == second_artifact.id
+    assert tail["warnings"][0]["code"] == "source_offset_difference"
     assert event["time_original"] == hours[2] and event["source_ref"] == "line:3"
     assert event["artifact_id"] == artifact.id
     assert event["time_utc"] == page["events"][1]["time_utc"] == "2026-12-08T13:00:00Z"
@@ -202,6 +208,7 @@ def test_timeline_paginates_utc_order_and_keeps_source_times(conn, monkeypatch, 
     rendered = runner.invoke(app, ["timeline", case_id])
     assert rendered.exit_code == 0 and "Zona desconocida" in rendered.output
     assert "line:2" in rendered.output
+    assert "Desfases horarios distintos" in rendered.output
 
 
 def test_timeline_distinguishes_unknown_and_empty_cases(conn):

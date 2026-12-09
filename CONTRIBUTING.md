@@ -136,6 +136,12 @@ soc reputation 'https://bad.example/?q=1' --permitir-parametros --json
 
 La línea de tiempo ordena por hora UTC y conserva la marca original y su procedencia horaria. Para continuar, pasa el objeto JSON de `next_cursor` a `--cursor`. Un cursor nulo indica que llegaste a la última página.
 
+Cada página señala diferencias de desfase horario entre los originales
+comparables, horas normalizadas que discrepan de su original y la incertidumbre
+si alguna fuente usa UTC supuesto. Los desfases de zona indican cómo se escribió
+cada hora. Para estimar un desajuste de reloj hace falta correlacionar los
+mismos eventos entre fuentes.
+
 #### Investigar una alerta de autenticación
 
 ```bash
@@ -196,6 +202,13 @@ también al texto narrativo y a las plantillas DOCX importadas. El modelo y
 la exportación JSON conservan los valores originales para verificación. Un
 nombre de archivo que tenga forma de dominio puede mostrarse también con
 `[.]` en los reportes legibles.
+
+El informe y `soc review` advierten cuando falta la fuente declarada de
+un IOC o los hitos del incidente aparecen en orden cronológico incoherente.
+Son avisos informativos. En JSON, `warnings` contiene `code`, `path` y
+`detail`. El PDF y el DOCX integrado muestran las advertencias en la línea
+de tiempo y la sección de limitaciones. Las plantillas importadas pueden
+recorrer `report.warnings`.
 
 `alert.json` admite esta estructura. Usa marcas ISO 8601 con zona horaria
 y una ventana con inicio inclusivo y fin exclusivo.

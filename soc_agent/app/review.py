@@ -11,7 +11,8 @@ from soc_agent.domain.assessment import AssessmentResult
 from soc_agent.domain.models import Investigation
 from soc_agent.domain.models import InvestigationState as S
 from soc_agent.evidence import ledger, signing
-from soc_agent.reporting.validation import ReportValidationError, validate_report
+from soc_agent.reporting.models import ReportWarning
+from soc_agent.reporting.validation import ReportValidationError, report_warnings, validate_report
 
 Decision = Literal["approve", "escalate", "more"]
 _TARGETS = {"approve": S.CERRADA, "escalate": S.ESCALADA, "more": S.RECOLECTANDO}
@@ -24,15 +25,16 @@ class ReviewView(BaseModel):
     corrections: int  # correcciones del analista sobre la evaluación vigente
     escalation_reasons: list[str]
     report_issues: list[str]  # validaciones bloqueantes que impiden aprobar o escalar
+    report_warnings: list[ReportWarning]
 
 
-def _report_issues(conn: Connection, case_id: str) -> list[str]:
+def _report_diagnostics(conn: Connection, case_id: str) -> tuple[list[str], list[ReportWarning]]:
     report = reports.build_incident_report(conn, case_id)
     try:
-        validate_report(report, report)
+        warnings = validate_report(report, report)
     except ReportValidationError as e:
-        return [f"{i.path} ({i.code}) {i.detail}" for i in e.issues]
-    return []
+        return [f"{i.path} ({i.code}) {i.detail}" for i in e.issues], report_warnings(report)
+    return [], warnings
 
 
 def review_summary(conn: Connection, case_id: str) -> ReviewView:
@@ -42,6 +44,7 @@ def review_summary(conn: Connection, case_id: str) -> ReviewView:
     entry = review.latest_assessment(entries)
     playbook = next((e for e in reversed(entries) if e.entry_type == "playbook_finished"), None)
     reviewable = case.state in (S.ANALIZADA, S.EN_REVISION)
+    issues, warnings = _report_diagnostics(conn, case_id) if reviewable else ([], [])
     return ReviewView(
         case=case,
         assessment=AssessmentResult.model_validate(entry.content) if entry else None,
@@ -49,7 +52,8 @@ def review_summary(conn: Connection, case_id: str) -> ReviewView:
             1 for e in entries if e.entry_type == "case_assessment" and "correction" in e.content
         ),
         escalation_reasons=list(playbook.content.get("escalation_reasons", [])) if playbook else [],
-        report_issues=_report_issues(conn, case_id) if reviewable else [],
+        report_issues=issues,
+        report_warnings=warnings,
     )
 
 
@@ -78,7 +82,7 @@ def decide_case(
         finals = {}
         for language in reports.LANGUAGES:
             report = reports.build_incident_report(conn, case_id, language=language)
-            validate_report(report, report)
+            report.warnings = validate_report(report, report)
             finals[language] = report.to_json()
         review.finalize(conn, case_id, finals, signer)
     return case

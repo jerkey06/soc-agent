@@ -35,6 +35,13 @@ PARSER = f"{NAME}@{VERSION}"
 MAX_REPEAT = 10_000  # "message repeated N times": tope por si la línea viene manipulada
 
 
+def parse_bsd_time(original: str, year: int) -> datetime:
+    month, day, time = original.split()
+    if month not in _MONTHS:
+        raise ValueError("Mes syslog inválido")
+    return datetime.strptime(f"{year} {_MONTHS[month]} {day} {time}", "%Y %m %d %H:%M:%S")
+
+
 @dataclass(frozen=True)
 class Pattern:
     name: str
@@ -195,9 +202,7 @@ class LinuxAuthParser:
             self._last_month = month
             original = f"{m['mon']} {m['day']:>2} {m['time']}"
             try:
-                value = datetime.strptime(
-                    f"{self._year} {month} {m['day']} {m['time']}", "%Y %m %d %H:%M:%S"
-                )
+                value = parse_bsd_time(original, self._year)
             except ValueError:
                 return None
             return self._syslog(number, text, original, value, m["host"], m["rest"], "syslog_bsd")

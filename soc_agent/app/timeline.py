@@ -1,14 +1,18 @@
 """Línea de tiempo de solo lectura sobre los eventos normalizados del caso."""
 
+from pydantic import Field
 from sqlalchemy.engine import Connection
 
 from soc_agent.core import states
 from soc_agent.core.events import query_events
+from soc_agent.reporting.chronology import timeline_warnings
+from soc_agent.reporting.models import ReportWarning
 from soc_agent.tools.logs.query import SPEC, Cursor, QueryIn, QueryPage
 
 
 class TimelinePage(QueryPage):
     case_id: str
+    warnings: list[ReportWarning] = Field(default_factory=list)
 
 
 def case_timeline(
@@ -20,4 +24,9 @@ def case_timeline(
     )
     states.get(conn, case_id)
     page = query_events(conn, case_id, args, SPEC.timeout_s)
-    return TimelinePage(case_id=case_id, events=page.events, next_cursor=page.next_cursor)
+    return TimelinePage(
+        case_id=case_id,
+        events=page.events,
+        next_cursor=page.next_cursor,
+        warnings=timeline_warnings(page.events, "es"),
+    )

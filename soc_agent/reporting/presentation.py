@@ -1,6 +1,9 @@
 """Rótulos y valores localizados de los informes para lectura humana."""
 
+from collections.abc import Iterator
 from datetime import datetime
+
+from soc_agent.reporting.models import IncidentReport
 
 TITLES = {
     "title": ("Informe de investigación de incidentes", "Incident Investigation Report"),
@@ -96,6 +99,7 @@ LABELS = {
         "El JSON del caso contiene el detalle estructurado de las evidencias.",
         "The case JSON contains the structured evidence details.",
     ),
+    "warning": ("Advertencia", "Warning"),
     "missing": ("No disponible", "Not available"),
     "empty": ("Sin registros", "No records"),
     "yes": ("Sí", "Yes"),
@@ -179,3 +183,10 @@ def field_text(key: str, value: object, lang: int) -> str:
     if isinstance(value, str) and key in _ENUM_FIELDS and value in VALUES:
         return VALUES[value][lang]
     return str(value)
+
+
+def warning_lines(report: IncidentReport, *, timeline: bool) -> Iterator[str]:
+    label = LABELS["warning"][report.language == "en"]
+    for warning in report.warnings:
+        if (warning.path == "investigation_timeline") == timeline:
+            yield f"{label} · {warning.detail}"

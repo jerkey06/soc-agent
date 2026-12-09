@@ -25,7 +25,14 @@ from reportlab.platypus.doctemplate import LayoutError
 
 from soc_agent.reporting.defang import defang
 from soc_agent.reporting.models import IncidentReport
-from soc_agent.reporting.presentation import LABELS, OUTCOMES, TITLES, VALUES, field_text
+from soc_agent.reporting.presentation import (
+    LABELS,
+    OUTCOMES,
+    TITLES,
+    VALUES,
+    field_text,
+    warning_lines,
+)
 
 _INK = colors.HexColor("#1c2935")
 _TEAL = colors.HexColor("#125b63")
@@ -127,6 +134,8 @@ class _Page:
     def _timeline(self, report: IncidentReport) -> None:
         timeline = report.investigation_timeline
         self._heading("investigation_timeline")
+        for warning in warning_lines(report, timeline=True):
+            self.story.append(Paragraph(self._markup(warning), self.body))
         if not timeline.events:
             self._records([])
             return
@@ -219,6 +228,8 @@ class _Page:
         self._heading("investigation_limitations")
         for text in values["investigation_limitations"] or [self._label("empty")]:
             self.story.append(Paragraph(self._markup(text), self.body))
+        for warning in warning_lines(report, timeline=False):
+            self.story.append(Paragraph(self._markup(warning), self.body))
         self._heading("conclusion")
         self._fields(values["conclusion"])
 

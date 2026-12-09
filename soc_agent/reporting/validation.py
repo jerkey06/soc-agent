@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from ipaddress import ip_address
+from itertools import pairwise
 from operator import attrgetter
 from urllib.parse import urlsplit
 
@@ -12,7 +13,9 @@ from pydantic import ValidationError
 
 from soc_agent.core.findings import check_claim, contains_entity, evidence_texts, literal_values
 from soc_agent.evidence import ledger
-from soc_agent.reporting.models import IncidentReport, Indicator
+from soc_agent.reporting.chronology import timeline_warnings
+from soc_agent.reporting.models import IncidentReport, Indicator, ReportWarning
+from soc_agent.reporting.presentation import LABELS
 
 _DOMAIN = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,63}"
 _IOCS = re.compile(
@@ -141,7 +144,52 @@ def _check_structured(
             )
 
 
-def validate_report(report: IncidentReport, reference: IncidentReport) -> None:
+def report_warnings(report: IncidentReport) -> list[ReportWarning]:
+    """Recalcula las advertencias a partir del contenido actual del borrador."""
+    lang = int(report.language == "en")
+    warnings = timeline_warnings(report.investigation_timeline.events, report.language)
+    for index, ioc in enumerate(report.indicators_of_compromise):
+        if not ioc.source or not ioc.source.strip():
+            warnings.append(
+                ReportWarning(
+                    code="ioc_missing_source",
+                    path=f"indicators_of_compromise[{index}].source",
+                    detail=(
+                        "Falta la fuente declarada del IOC {value}.",
+                        "The IOC {value} has no declared source.",
+                    )[lang].format(value=ioc.value),
+                )
+            )
+    details = report.incident_details
+    milestones = (
+        ("incident_details.estimated_start_at", details.estimated_start_at),
+        ("incident_details.detected_at", details.detected_at),
+        ("incident_details.alert_received_at", details.alert_received_at),
+        ("document_information.generated_at", report.document_information.generated_at),
+    )
+    for (first, earlier), (second, later) in pairwise(
+        (name, timestamp) for name, timestamp in milestones if timestamp is not None
+    ):
+        if earlier > later:
+            warnings.append(
+                ReportWarning(
+                    code="chronology_out_of_order",
+                    path=first,
+                    detail=(
+                        "{first} ({earlier}) es posterior a {second} ({later}).",
+                        "{first} ({earlier}) is later than {second} ({later}).",
+                    )[lang].format(
+                        first=LABELS[first.split(".")[-1]][lang],
+                        second=LABELS[second.split(".")[-1]][lang],
+                        earlier=earlier.isoformat(),
+                        later=later.isoformat(),
+                    ),
+                )
+            )
+    return warnings
+
+
+def validate_report(report: IncidentReport, reference: IncidentReport) -> list[ReportWarning]:
     """Valida contra un borrador reconstruido de los registros del caso."""
     try:
         report = IncidentReport.model_validate(report.model_dump(warnings=False))
@@ -153,9 +201,16 @@ def validate_report(report: IncidentReport, reference: IncidentReport) -> None:
             ]
         ) from None
 
-    issues = list(
-        _blanks(report.model_dump(mode="json", exclude={"evidence", "investigation_timeline"}), "")
+    data = report.model_dump(
+        mode="json",
+        exclude={
+            "evidence": True,
+            "investigation_timeline": True,
+            "warnings": True,
+            "indicators_of_compromise": {"__all__": {"source"}},
+        },
     )
+    issues = list(_blanks(data, ""))
     _check_structured(report, reference, issues)
     for missing in sorted(
         set(reference.investigation_limitations) - set(report.investigation_limitations)
@@ -262,3 +317,4 @@ def validate_report(report: IncidentReport, reference: IncidentReport) -> None:
 
     if issues:
         raise ReportValidationError(issues)
+    return report_warnings(report)

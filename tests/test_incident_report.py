@@ -65,11 +65,11 @@ def test_empty_case_is_exported_as_a_draft_with_explicit_unknowns(conn):
     reread = IncidentReport.model_validate_json(export_incident_report_json(conn, CASE))
     validate_incident_report(conn, CASE, reread)
     assert IncidentReport.model_validate_json(report.to_json()) == report
-    assert set(report.model_dump()) == SECTIONS | {"schema_version", "language"}
+    assert set(report.model_dump()) == SECTIONS | {"schema_version", "language", "warnings"}
     assert report.document_information.report_status == "draft"
     assert report.incident_details.detected_at is None
     assert report.incident_classification.classification is None
-    assert report.investigation_timeline.events == []
+    assert report.investigation_timeline.events == [] and reread.warnings == []
     assert report.indicators_of_compromise == [] and report.affected_assets == []
     assert report.impact_assessment.confirmed is None
     assert "El caso carece de una alerta registrada." in report.investigation_limitations
@@ -159,6 +159,22 @@ def test_json_from_case_preserves_findings_timeline_and_citations(conn, tmp_path
     assert "Some events use an assumed UTC time zone." in report.investigation_limitations
     assert any("cursor" in item for item in report.investigation_limitations)
     validate_incident_report(conn, CASE, report)
+
+    advisory = report.model_copy(deep=True)
+    advisory.indicators_of_compromise = [
+        Indicator(kind="ip", value="203.0.113.7", source=" ", evidence_ids=(citation,)),
+    ]
+    (warning,) = [
+        warning
+        for warning in validate_incident_report(conn, CASE, advisory)
+        if warning.code.startswith("ioc_")
+    ]
+    assert warning.code == "ioc_missing_source"
+    assert warning.path == "indicators_of_compromise[0].source"
+    advisory.indicators_of_compromise[0].source = original.id
+    assert not any(
+        w.code == "ioc_missing_source" for w in validate_incident_report(conn, CASE, advisory)
+    )
 
     edited = report.model_copy(deep=True)
     edited.document_information.report_id = " "
