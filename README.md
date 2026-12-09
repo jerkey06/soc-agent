@@ -392,6 +392,15 @@ del MVP están completos:
 - [x] **H5, reporte final:** revisión humana, firma, inventario de activos, API local, pruebas
   adversariales, rendimiento y documentación.
 
+Siguiente hito, en el [plan de experiencia de uso](docs/plan-experiencia.md):
+
+- [ ] **H6, experiencia de uso:** salir de la fase de pre-lanzamiento.
+  - Instalación con un comando (`uvx soc-agent` o `npx soc-agent`) y asistente `soc init` para
+    claves de API, idioma, apariencia y modelo.
+  - Sesión conversacional en lenguaje natural, con las mismas reglas de evidencia, permisos y
+    política de datos.
+  - Terminal con temas, autocompletado, render de herramientas y barra de estado.
+
 Pendiente:
 
 - [ ] Interfaz web y sesión conversacional en la API.
