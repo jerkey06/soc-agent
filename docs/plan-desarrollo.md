@@ -217,6 +217,8 @@ H5-10 no es necesaria para ningún criterio de §13 del PRD: si el calendario ap
 
 Por orden propuesto: Wazuh por API (habilita consultas tipo "eventos de DC01 en las últimas 24 h" sin cargar archivos), los otros siete tipos de reporte, casos similares con `pgvector`, GTIP mediante API, TheHive, interfaz web, multiusuario con roles L1/L2, objetivos de precisión y recall con un conjunto mayor.
 
+La instalación, la configuración, el agente en lenguaje natural y la apariencia de la terminal se planifican aparte como H6 en [plan-experiencia.md](plan-experiencia.md).
+
 ## 10. Primeros pasos
 
 1. Cerrar Q1 y Q2 y validar D1–D3 (sección 3).
