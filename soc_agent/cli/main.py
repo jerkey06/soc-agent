@@ -19,6 +19,7 @@ from rich.text import Text
 from soc_agent import observability
 from soc_agent.app import attack as attack_app_uc
 from soc_agent.app import captures, cases, emails, investigations, models, reports, workspace
+from soc_agent.app import corrections as corrections_app
 from soc_agent.app import intel as intel_app
 from soc_agent.app import review as review_app
 from soc_agent.app import timeline as timeline_app
@@ -800,6 +801,70 @@ def llm(
         ),
         highlight=False,
     )
+
+
+def _show_corrections(records: list[corrections_app.CorrectionRecord]) -> None:
+    if not records:
+        console.print("No hay correcciones registradas.")
+        return
+    table = Table("Caso", "Fecha", "Analista", "Regla", "Cambios", "Justificación")
+    for r in records:
+        changes = "\n".join(
+            f"{field}: {c.before or '—'} → {c.after}" for field, c in r.changes.items()
+        )
+        table.add_row(
+            r.case_id,
+            f"{r.created_at:%Y-%m-%d %H:%M}",
+            Text(r.analyst),  # texto del analista: sin markup
+            Text(r.rule),
+            Text(changes),
+            Text(r.reason),
+        )
+    console.print(table)
+    repeated = [p for p in corrections_app.patterns(records) if p.count > 1]
+    if repeated:
+        console.print("Patrones recurrentes (solo consulta; no cambian reglas ni políticas):")
+        for p in repeated:
+            console.print(
+                f"  {p.count}× {p.rule} · {p.field}: {p.change.before or '—'} → "
+                f"{p.change.after} ({', '.join(p.cases)})",
+                markup=False,
+            )
+
+
+@app.command()
+def corrections(
+    rule: Annotated[str | None, typer.Option("--regla", "--rule", help="Solo esta regla")] = None,
+    analyst: Annotated[
+        str | None, typer.Option("--analista", "--analyst", help="Solo este analista")
+    ] = None,
+    case_id: Annotated[str | None, typer.Option("--caso", "--case", help="Solo este caso")] = None,
+    limit: Annotated[int, typer.Option(min=1, help="Número máximo de correcciones")] = 200,
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Consulta las correcciones de los analistas: regla corregida, cambios y justificación."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                records = corrections_app.list_corrections(
+                    conn, rule=rule, analyst=analyst, case_id=case_id, limit=limit
+                )
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        typer.echo(
+            '{"corrections":['
+            + ",".join(r.model_dump_json() for r in records)
+            + '],"patterns":['
+            + ",".join(p.model_dump_json() for p in corrections_app.patterns(records))
+            + "]}"
+        )
+    else:
+        _show_corrections(records)
 
 
 _REVIEW_STATE = {

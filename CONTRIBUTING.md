@@ -279,6 +279,13 @@ export SOC_SIGNING_KEY=~/.config/soc/firma.pem
 la `.pub`. Si un caso aprobado no tiene firma, o la firma no se puede comprobar, `verify` falla.
 No subas nunca la clave privada al repositorio (`*.pem` está en `.gitignore`).
 
+`soc corrections` consulta las correcciones de los analistas (H5-08, PRD §5.10): caso, fecha,
+analista, regla corregida, valores anterior y nuevo, y justificación, de la más reciente a la
+más antigua. Se filtra con `--regla`, `--analista` y `--caso`, y `--json` añade los patrones.
+Al final agrupa los cambios que se repiten con la misma regla en varios casos (patrones
+recurrentes). **Es solo consulta:** no cambia reglas, playbooks ni políticas. Una regla se
+ajusta a mano y en un PR, a partir de casos revisados.
+
 #### Logs web, de aplicaciones y de Wazuh
 
 `soc investigate` acepta varios `--log` en la misma ejecución. Cada original
