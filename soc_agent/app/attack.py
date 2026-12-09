@@ -6,7 +6,7 @@ from sqlalchemy.engine import Connection
 
 from soc_agent.app.cases import _writable
 from soc_agent.core import attack
-from soc_agent.domain.attack import Catalog, TechniqueMapping
+from soc_agent.domain.attack import Catalog, TechniqueMapping, TelemetrySuggestion
 from soc_agent.tools.mitre.catalog import MAX_BYTES, parse_bundle
 
 
@@ -42,3 +42,10 @@ def confirm_technique(
 ) -> TechniqueMapping:
     _writable(conn, case_id)
     return attack.confirm_mapping(conn, case_id, mapping_id, analyst)
+
+
+def missing_telemetry(
+    conn: Connection, case_id: str
+) -> tuple[list[TelemetrySuggestion], list[str]]:
+    """Telemetría que ATT&CK usa para detectar las técnicas del caso y que el caso no tiene."""
+    return attack.missing_telemetry(conn, case_id)

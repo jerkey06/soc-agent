@@ -235,6 +235,25 @@ attack_technique = sa.Table(
     sa.Column("url", sa.Text),
 )
 
+attack_log_source = sa.Table(
+    "attack_log_source",
+    metadata,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("version", sa.String(16), nullable=False),
+    sa.Column("technique_id", sa.String(16), nullable=False),
+    sa.Column("strategy_id", sa.Text, nullable=False),
+    sa.Column("analytic_id", sa.Text, nullable=False),
+    sa.Column("platform", sa.String(64)),
+    sa.Column("data_component", sa.Text, nullable=False),
+    sa.Column("name", sa.Text, nullable=False),
+    sa.Column("channel", sa.Text, nullable=False),
+    sa.ForeignKeyConstraint(
+        ["version", "technique_id"],
+        ["attack_technique.version", "attack_technique.technique_id"],
+    ),
+    sa.Index("ix_attack_log_source_technique", "version", "technique_id"),
+)
+
 technique_mapping = sa.Table(
     "technique_mapping",
     metadata,

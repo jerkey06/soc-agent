@@ -431,6 +431,44 @@ def attack_list() -> None:
     console.print(", ".join(loaded) if loaded else "No hay catálogos cargados: usa soc attack load")
 
 
+@attack_app.command("telemetry")
+def attack_telemetry(
+    case_id: Annotated[str, typer.Argument(help="ID del caso")],
+    json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
+) -> None:
+    """Sugiere la telemetría que falta para detectar las técnicas mapeadas en el caso."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                suggestions, limitations = attack_app_uc.missing_telemetry(conn, case_id)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    if json:
+        data = {"suggestions": [s.model_dump() for s in suggestions], "limitations": limitations}
+        typer.echo(jsonlib.dumps(data, indent=2, ensure_ascii=False))
+        return
+    if not suggestions and not limitations:
+        console.print(
+            "Sin sugerencias: no hay técnicas mapeadas o su telemetría ya está en el caso."
+        )
+    if suggestions:
+        table = Table("Técnica", "Data component", "Fuentes de registro", "Plataformas")
+        for s in suggestions:
+            table.add_row(
+                s.technique_id,
+                Text(s.data_component),
+                Text("\n".join(s.log_sources)),
+                Text(", ".join(s.platforms) or "—"),
+            )
+        console.print(table)
+    for line in limitations:
+        console.print(line, markup=False)
+
+
 @playbooks_app.command("list")
 def playbooks_list(
     json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,

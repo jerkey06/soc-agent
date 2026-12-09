@@ -15,12 +15,20 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 
 from soc_agent.core import states
-from soc_agent.domain.attack import Catalog, MappingStatus, Technique, TechniqueMapping
+from soc_agent.domain.attack import (
+    Catalog,
+    MappingStatus,
+    Technique,
+    TechniqueMapping,
+    TelemetrySuggestion,
+)
 from soc_agent.evidence import ledger
 from soc_agent.storage.tables import (
     attack_catalog,
+    attack_log_source,
     attack_tactic,
     attack_technique,
+    event,
     evidence,
     investigation,
     technique_mapping,
@@ -75,6 +83,11 @@ def load_catalog(conn: Connection, catalog: Catalog) -> bool:
             for t in catalog.techniques
         ],
     )
+    if catalog.log_sources:
+        conn.execute(
+            sa.insert(attack_log_source),
+            [{"version": catalog.version, **s.model_dump()} for s in catalog.log_sources],
+        )
     return True
 
 
@@ -290,3 +303,63 @@ def confirm_mapping(
     return item.model_copy(
         update={"status": MappingStatus.CONFIRMED, "confirmed_by": analyst, "updated_at": now}
     )
+
+
+# --- Telemetría faltante (H3-09) ---
+
+# Data components de ATT&CK que cubren los eventos de cada parser (los nombres son los del
+# catálogo, sin distinguir mayúsculas).
+# shortcut: tabla escrita a mano por parser; si una versión renombra un componente, se sugiere
+# de más (lo seguro). Revisarla al añadir un parser (Sysmon y PowerShell en H3-10).
+PARSER_COMPONENTS = {
+    "windows_security": frozenset({"logon session creation", "user account authentication"}),
+    "linux_auth": frozenset({"logon session creation", "user account authentication"}),
+}
+MAX_SOURCES = 10
+
+
+def covered_components(conn: Connection, case_id: str) -> frozenset[str]:
+    parsers = conn.execute(
+        sa.select(event.c.parser).where(event.c.investigation_id == case_id).distinct()
+    ).scalars()
+    return frozenset().union(*(PARSER_COMPONENTS.get(p, frozenset()) for p in parsers))
+
+
+def missing_telemetry(
+    conn: Connection, case_id: str
+) -> tuple[list[TelemetrySuggestion], list[str]]:
+    """Por cada técnica mapeada, los data components con los que ATT&CK la detecta y que
+    los eventos del caso no cubren. Sugerencias para el analista: no cambian la confianza."""
+    case = states.get(conn, case_id)
+    found = mappings(conn, case_id)
+    if case.attack_version is None or not found:
+        return [], []
+    covered = covered_components(conn, case_id)
+    rows = conn.execute(
+        sa.select(attack_log_source)
+        .where(
+            attack_log_source.c.version == case.attack_version,
+            attack_log_source.c.technique_id.in_(sorted({m.technique_id for m in found})),
+        )
+        .order_by(attack_log_source.c.id)
+    ).all()
+    grouped: dict[tuple[str, str], list] = {}
+    for r in rows:
+        if r.data_component.lower() not in covered:
+            grouped.setdefault((r.technique_id, r.data_component), []).append(r)
+    suggestions = [
+        TelemetrySuggestion(
+            technique_id=tid,
+            data_component=component,
+            log_sources=tuple(dict.fromkeys(f"{r.name}: {r.channel}" for r in items))[:MAX_SOURCES],
+            analytics=tuple(dict.fromkeys(r.analytic_id for r in items)),
+            platforms=tuple(dict.fromkeys(r.platform for r in items if r.platform)),
+        )
+        for (tid, component), items in sorted(grouped.items())
+    ]
+    with_sources = {r.technique_id for r in rows}
+    limitations = [
+        f"ATT&CK {case.attack_version} no trae analíticas para {tid}: no se sugiere telemetría"
+        for tid in sorted({m.technique_id for m in found} - with_sources)
+    ]
+    return suggestions, limitations

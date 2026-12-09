@@ -35,12 +35,33 @@ class Technique(_Frozen):
     url: str | None = None
 
 
+class LogSource(_Frozen):
+    """Fuente de registro con la que una analítica de ATT&CK detecta la técnica (v18+)."""
+
+    technique_id: TechniqueId
+    strategy_id: str  # Detection Strategy
+    analytic_id: str
+    platform: str | None
+    data_component: str
+    name: str
+    channel: str
+
+
 class Catalog(_Frozen):
     version: str
     name: str
     sha256: str
     tactics: tuple[Tactic, ...]
     techniques: tuple[Technique, ...]
+    log_sources: tuple[LogSource, ...] = ()
+
+
+class TelemetrySuggestion(_Frozen):
+    technique_id: TechniqueId
+    data_component: str
+    log_sources: tuple[str, ...]  # "nombre: canal", p. ej. "sysmon: 1"
+    analytics: tuple[str, ...]
+    platforms: tuple[str, ...]
 
 
 class TechniqueMapping(_Frozen):
