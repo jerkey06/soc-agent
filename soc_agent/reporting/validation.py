@@ -216,7 +216,12 @@ def validate_report(report: IncidentReport, reference: IncidentReport) -> None:
                 ReportIssue("unsupported_ioc", f"indicators_of_compromise[{i}].value", item.value)
             )
 
-    if report.mitre_attack_mapping:
+    # Solo valen los mapeos del caso, ya validados contra su versión de ATT&CK al crearse.
+    known = {
+        (m.technique_id, m.tactic, m.attack_version, m.status)
+        for m in reference.mitre_attack_mapping
+    }
+    if report.mitre_attack_mapping and not known:
         issues.append(
             ReportIssue(
                 "missing_attack_catalog",
@@ -224,6 +229,14 @@ def validate_report(report: IncidentReport, reference: IncidentReport) -> None:
                 "El caso carece de un catálogo ATT&CK versionado",
             )
         )
+    elif known:
+        for i, m in enumerate(report.mitre_attack_mapping):
+            if (m.technique_id, m.tactic, m.attack_version, m.status) not in known:
+                issues.append(
+                    ReportIssue(
+                        "unsupported_attack_mapping", f"mitre_attack_mapping[{i}]", m.technique_id
+                    )
+                )
 
     sources = (
         [text for _, text in _narrative(reference)]

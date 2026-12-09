@@ -74,6 +74,7 @@ class Investigation(_Record):
     severity: Severity | None = None
     analyst: str | None = None
     data_policy: DataPolicy = DataPolicy.LOCAL
+    attack_version: str | None = None
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
