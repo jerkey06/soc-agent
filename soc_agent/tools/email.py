@@ -17,7 +17,7 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import getaddresses
 from html.parser import HTMLParser
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -106,7 +106,7 @@ class Attachment(BaseModel):
 
 
 class EmailAnalysis(BaseModel):
-    artifact_id: str
+    artifact_id: str | None
     headers: list[Header]
     authentication_claims: list[AuthClaim]
     authentication_verified: Literal[False] = False
@@ -114,6 +114,10 @@ class EmailAnalysis(BaseModel):
     urls: list[UrlRef]
     attachments: list[Attachment]
     limitations: list[str]
+
+
+class EmailResult(ToolOutput):
+    data: EmailAnalysis | None = None
 
 
 def _clean(text: str) -> str:
@@ -329,7 +333,7 @@ def _content(message: EmailMessage, limits: set[str]) -> tuple[list[UrlRef], lis
     return list(links.values()), attachments
 
 
-def _analyze(raw: bytes, artifact_id: str) -> EmailAnalysis | None:
+def _analyze(raw: bytes, artifact_id: str | None) -> EmailAnalysis | None:
     message = BytesParser(policy=policy.default).parsebytes(raw)
     if not _ENVELOPE.intersection(name.lower() for name, _ in message.raw_items()):
         return None
@@ -373,18 +377,19 @@ def _analyze(raw: bytes, artifact_id: str) -> EmailAnalysis | None:
     )
 
 
-def analyze(args: EmailIn, ctx: ToolContext) -> ToolOutput:
-    with ctx.open_artifact(args.artifact_id) as stream:
-        raw = stream.read(MAX_MESSAGE_BYTES + 1)
+def analyze_stream(stream: BinaryIO, *, artifact_id: str | None = None) -> EmailResult:
+    raw = stream.read(MAX_MESSAGE_BYTES + 1)
     if len(raw) > MAX_MESSAGE_BYTES:
-        return ToolOutput(status="error", limitations=["El correo supera el límite de 10 MiB"])
+        return EmailResult(status="error", limitations=["El correo supera el límite de 10 MiB"])
     try:
-        data = _analyze(raw, args.artifact_id)
+        data = _analyze(raw, artifact_id)
     except (MessageError, ValueError, RecursionError, IndexError):
-        return ToolOutput(status="error", limitations=["Estructura de correo o MIME no compatible"])
+        return EmailResult(
+            status="error", limitations=["Estructura de correo o MIME no compatible"]
+        )
     if data is None:
-        return ToolOutput(status="error", limitations=["No se reconocieron cabeceras de correo"])
-    return ToolOutput(
+        return EmailResult(status="error", limitations=["No se reconocieron cabeceras de correo"])
+    return EmailResult(
         status="partial" if data.limitations else "ok",
         data=data,
         summary={
@@ -397,6 +402,11 @@ def analyze(args: EmailIn, ctx: ToolContext) -> ToolOutput:
         },
         limitations=["SPF, DKIM y DMARC son datos declarados en el correo"] + data.limitations,
     )
+
+
+def analyze(args: EmailIn, ctx: ToolContext) -> ToolOutput:
+    with ctx.open_artifact(args.artifact_id) as stream:
+        return analyze_stream(stream, artifact_id=args.artifact_id)
 
 
 SPEC = ToolSpec(

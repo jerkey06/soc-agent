@@ -292,6 +292,20 @@ Los correos mayores de 10 MiB se rechazan; el resultado señala los recortes
 de cabeceras, partes, texto o URLs y los adjuntos que no se pudieron decodificar.
 [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601.html)
 
+También puedes analizar un archivo sin abrir un caso desde una instalación local
+de `soc`. Esta modalidad lee el correo directamente y no requiere PostgreSQL ni
+el contenedor de TShark:
+
+```bash
+soc analyze mensaje.eml
+soc analyze mensaje.eml --json
+```
+
+El resumen muestra los resultados declarados de autenticación y los dominios
+que difieren. `--json` entrega el análisis completo. Un resultado parcial
+utilizable devuelve 0 y enumera las limitaciones. Los correos inválidos o
+mayores de 10 MiB devuelven 1 y los errores de acceso al archivo devuelven 2.
+
 ### Evaluaciones de investigación
 
 Con las migraciones aplicadas y `SOC_DATABASE_URL` apuntando a una base de pruebas,
