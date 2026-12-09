@@ -197,6 +197,21 @@ event = sa.Table(
 # Consultas a proveedores de inteligencia (H3-02): una fila por petición enviada, también
 # las fallidas. Sirve de caché (la última respuesta válida) y de cuenta de la cuota.
 # Global, no por caso: el veredicto sobre un IOC público no depende del caso.
+# Inventario de activos (H5-07). Global: cada caso copia en su ledger el activo que usó.
+asset = sa.Table(
+    "asset",
+    metadata,
+    sa.Column("hostname", sa.String(256), primary_key=True),  # en minúsculas
+    sa.Column("ip", sa.String(64)),
+    sa.Column("os", sa.String(256)),
+    sa.Column("function", sa.String(256)),
+    sa.Column("criticality", _enum(Severity, "asset_criticality"), nullable=False),
+    sa.Column("owner", sa.String(256)),
+    sa.Column("internet_exposed", sa.Boolean, nullable=False),
+    sa.Column("source_sha256", sa.String(64), nullable=False),  # archivo de la última importación
+    _ts("updated_at"),
+)
+
 intel_result = sa.Table(
     "intel_result",
     metadata,

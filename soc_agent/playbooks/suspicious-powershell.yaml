@@ -1,7 +1,7 @@
 # Investiga una alerta de PowerShell sospechoso con Sysmon, los bloques de script (4104) y
 # las reglas Sigma curadas. Sigma evalúa todos los eventos del caso, no solo los de la ventana.
 id: suspicious-powershell
-version: 1
+version: 2
 activation:
   alert_category: suspicious_powershell
 required_data: [target_host, window.start, window.end]
@@ -31,3 +31,4 @@ steps:
 escalate_if:
   - sigma.high_matches > 0
   - asset.criticality == "high"
+  - asset.criticality == "critical"

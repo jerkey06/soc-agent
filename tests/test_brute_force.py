@@ -24,7 +24,7 @@ FACTS = {
 def test_builtin_definition_uses_only_prior_step_outputs():
     definition = builtin_definition("brute-force")
     playbook = load_playbook(definition)
-    assert (playbook.id, playbook.version) == ("brute-force", 1)
+    assert (playbook.id, playbook.version) == ("brute-force", 2)
     followup = next(step for step in playbook.steps if step.id == "success_after")
     assert followup.args["after_time"] == StepRef(from_step="failures.last_time_utc")
     with pytest.raises(ValueError, match="referenciar un paso anterior"):

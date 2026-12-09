@@ -193,7 +193,7 @@ El playbook [brute-force v1](../soc_agent/playbooks/brute-force.yaml) investiga 
 autenticación con los eventos normalizados del caso. Usa la cuenta, el equipo, la IP de
 origen y una ventana provista por quien abre la investigación. Con cinco fallos busca un
 inicio de sesión exitoso posterior al quinto fallo dentro de la misma ventana. La coincidencia
-o la criticidad alta del activo generan una recomendación de escalamiento para revisión humana.
+o la criticidad alta o crítica del activo generan una recomendación de escalamiento para revisión humana.
 
 [suspicious-powershell v1](../soc_agent/playbooks/suspicious-powershell.yaml) comprueba la
 creación de procesos de Sysmon en el equipo y la ventana, lee los bloques de script 4104 y

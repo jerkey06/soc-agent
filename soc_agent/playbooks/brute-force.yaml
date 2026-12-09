@@ -1,6 +1,6 @@
 # Investiga una alerta de autenticación usando los eventos normalizados del caso.
 id: brute-force
-version: 1
+version: 2
 activation:
   alert_category: authentication_failure
 required_data: [source_ip, target_account, target_host, window.start, window.end]
@@ -46,3 +46,4 @@ steps:
 escalate_if:
   - success_after.count > 0
   - asset.criticality == "high"
+  - asset.criticality == "critical"

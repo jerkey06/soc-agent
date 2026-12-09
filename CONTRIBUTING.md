@@ -299,6 +299,32 @@ Al final agrupa los cambios que se repiten con la misma regla en varios casos (p
 recurrentes). **Es solo consulta:** no cambia reglas, playbooks ni políticas. Una regla se
 ajusta a mano y en un PR, a partir de casos revisados.
 
+`soc assets import <archivo>` importa el inventario de activos (H5-07) desde CSV o YAML.
+Columnas: `hostname` y `criticality` (`low`, `medium`, `high`, `critical`) obligatorias; `ip`,
+`os`, `function`, `owner` e `internet_exposed` opcionales. Una celda vacía es un dato ausente.
+
+```csv
+hostname,ip,os,function,criticality,owner,internet_exposed
+srv-bastion,192.0.2.10,Ubuntu 24.04,Bastión SSH,critical,Infraestructura,true
+```
+
+```yaml
+assets:
+  - {hostname: web-01, criticality: high, owner: Web}
+```
+
+- Se valida todo el archivo antes de importar. Una fila inválida o un equipo repetido
+  rechaza el archivo completo e indica el número de activo.
+- Una importación nueva actualiza los activos por nombre de equipo, sin distinguir
+  mayúsculas. `soc assets list` muestra el inventario.
+- Al investigar, el `target_host` de la alerta se busca en el inventario:
+  - La copia del activo queda en el ledger del caso (`asset_context`), así que actualizar el
+    inventario no cambia casos anteriores.
+  - La criticidad la da siempre el inventario: un campo `asset` que traiga la alerta se ignora.
+  - La criticidad alimenta la matriz de severidad del diseño técnico. La severidad se calcula
+    cuando además hay evidencia del impacto observado; si no, queda como limitación.
+  - Con criticidad `high` o `critical`, los playbooks (versión 2) recomiendan escalar.
+
 #### Logs web, de aplicaciones y de Wazuh
 
 `soc investigate` acepta varios `--log` en la misma ejecución. Cada original
