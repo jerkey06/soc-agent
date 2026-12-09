@@ -140,6 +140,19 @@ ledger_entry = sa.Table(
     sa.CheckConstraint("(seq = 1) = (prev_hash IS NULL)", name="prev_hash_only_first"),
 )
 
+# Versión final del informe al aprobar (H5-06). Inmutable: soc_app solo tiene SELECT e INSERT.
+final_report = sa.Table(
+    "final_report",
+    metadata,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    _case_fk(),
+    sa.Column("language", sa.String(8), nullable=False),
+    sa.Column("sha256", sa.String(64), nullable=False),
+    sa.Column("content", sa.Text, nullable=False),  # el JSON exportado, byte a byte
+    _ts("created_at"),
+    sa.UniqueConstraint("investigation_id", "language"),
+)
+
 human_action = sa.Table(
     "human_action",
     metadata,

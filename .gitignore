@@ -9,3 +9,7 @@ dist/
 .env
 # Archivos de prueba para /adjuntar en Compose: nunca datos reales en el repositorio.
 entrada/
+
+# Claves de firma (soc keygen): nunca en el repositorio
+*.pem
+*.pem.pub

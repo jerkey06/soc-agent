@@ -17,12 +17,20 @@ from soc_agent.cli import main as cli_main
 from soc_agent.cli.main import app
 from soc_agent.core import states
 from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger
+from soc_agent.evidence import ledger, signing
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.reporting.validation import ReportValidationError
 from soc_agent.storage.tables import alert, evidence, human_action, investigation
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _signing_key(tmp_path_factory, monkeypatch):
+    """Aprobar firma la versión final (H5-06): cada prueba tiene su clave."""
+    key = tmp_path_factory.mktemp("clave") / "firma.pem"
+    signing.generate(key)
+    monkeypatch.setenv("SOC_SIGNING_KEY", str(key))
 
 
 # --- Sin base de datos ---
@@ -221,3 +229,8 @@ def test_review_and_export_warn_about_chronology_without_blocking_approval(conn,
     docx = Document(BytesIO(reports.export_incident_report_docx(conn, case_id)))
     assert any(warning.detail in p.text for p in docx.paragraphs)
     assert review.decide_case(conn, case_id, "marta", "approve").state == S.CERRADA
+    final_es = json.loads(reports.final_version(conn, case_id, "es"))
+    assert final_es["warnings"] == exported["warnings"]
+    final_en = json.loads(reports.final_version(conn, case_id, "en"))
+    assert "is later than" in final_en["warnings"][0]["detail"]
+    assert json.loads(reports.export_incident_report_json(conn, case_id)) == final_es

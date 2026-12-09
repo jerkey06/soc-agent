@@ -272,6 +272,26 @@ soc review INC-00142 --mas "Faltan los logs del VPN"    # vuelve a RECOLECTANDO
 - Cada acción queda en `human_action` con el analista de `SOC_ANALYST` (o el usuario del
   sistema). Se puede corregir y decidir en la misma orden.
 
+Al aprobar o escalar, el caso queda **firmado** (H5-06):
+
+- Se guarda la versión final del informe en español e inglés (tabla `final_report`, donde
+  `soc_app` solo puede insertar y leer). Desde entonces `soc report` exporta esa versión y no la
+  reconstruye.
+- El ledger registra sus SHA-256 (`report_final`) y la firma Ed25519 de esa entrada
+  (`report_signature`), que encadena todo el caso.
+- La clave privada vive **fuera de la base**, en el archivo de `SOC_SIGNING_KEY`. Sin ella no se
+  puede aprobar ni escalar. Créala una vez:
+
+```bash
+soc keygen ~/.config/soc/firma.pem      # crea firma.pem (0600) y firma.pem.pub; nunca sobrescribe
+export SOC_SIGNING_KEY=~/.config/soc/firma.pem
+```
+
+`soc verify` comprueba la versión final contra sus hashes y la firma con
+`SOC_SIGNING_PUBLIC_KEY` (o la pública derivada de `SOC_SIGNING_KEY`). Quien solo audita necesita
+la `.pub`. Si un caso aprobado no tiene firma, o la firma no se puede comprobar, `verify` falla.
+No subas nunca la clave privada al repositorio (`*.pem` está en `.gitignore`).
+
 #### Logs web, de aplicaciones y de Wazuh
 
 `soc investigate` acepta varios `--log` en la misma ejecución. Cada original

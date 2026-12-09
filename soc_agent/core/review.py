@@ -9,11 +9,13 @@ Una corrección se guarda como una evaluación nueva (case_assessment) con el bl
 la clasificación vigente sin otra fuente de verdad, y la evaluación original no se toca.
 """
 
+import hashlib
 import secrets
 from datetime import UTC, datetime
 from typing import Annotated
 
 import sqlalchemy as sa
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from sqlalchemy.engine import Connection
 
@@ -21,8 +23,8 @@ from soc_agent.core import states
 from soc_agent.domain.assessment import AssessmentResult
 from soc_agent.domain.models import Classification, Confidence, Investigation, LedgerEntry, Severity
 from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger
-from soc_agent.storage.tables import human_action, investigation
+from soc_agent.evidence import ledger, signing
+from soc_agent.storage.tables import final_report, human_action, investigation
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 FIELDS = ("classification", "confidence", "severity")
@@ -143,3 +145,38 @@ def decide(
     with conn.begin_nested():
         start(conn, case_id, analyst)
         return states.transition(conn, case_id, target, analyst=analyst, reason=reason)
+
+
+def finalize(
+    conn: Connection, case_id: str, reports: dict[str, str], signer: Ed25519PrivateKey
+) -> LedgerEntry:
+    """Guarda la versión final de cada idioma, registra sus hashes y firma esa entrada (H5-06).
+
+    La entrada report_final encadena todo el caso; report_signature firma su entry_hash.
+    """
+    now = datetime.now(UTC)
+    hashes = {}
+    for language, text in reports.items():
+        data = text.encode("utf-8")
+        digest = hashlib.sha256(data).hexdigest()
+        conn.execute(
+            sa.insert(final_report).values(
+                investigation_id=case_id,
+                language=language,
+                sha256=digest,
+                content=text,
+                created_at=now,
+            )
+        )
+        hashes[language] = {"sha256": digest, "bytes": len(data)}
+    entry = ledger.append(
+        conn, case_id, "report_final", {"format": "json", "reports": hashes}, created_at=now
+    )
+    ledger.append(
+        conn,
+        case_id,
+        "report_signature",
+        signing.sign(signer, case_id, entry.seq, entry.entry_hash),
+        created_at=now,
+    )
+    return entry

@@ -36,7 +36,7 @@ from soc_agent.reporting.models import (
 )
 from soc_agent.reporting.pdf import render_pdf
 from soc_agent.reporting.validation import validate_report
-from soc_agent.storage.tables import alert, artifact, evidence, tool_run
+from soc_agent.storage.tables import alert, artifact, evidence, final_report, tool_run
 from soc_agent.tools.logs.query import QueryPage
 
 _ASSESSED = {State.ANALIZADA, State.EN_REVISION, State.CERRADA, State.ESCALADA}
@@ -309,6 +309,18 @@ def validate_incident_report(
     return validate_report(report, reference)
 
 
+LANGUAGES: tuple[ReportLanguage, ...] = ("es", "en")
+
+
+def final_version(conn: Connection, case_id: str, language: ReportLanguage) -> str | None:
+    """El JSON aprobado y firmado del caso (H5-06), si ya se aprobó."""
+    return conn.execute(
+        sa.select(final_report.c.content).where(
+            final_report.c.investigation_id == case_id, final_report.c.language == language
+        )
+    ).scalar_one_or_none()
+
+
 def _exportable_report(
     conn: Connection,
     case_id: str,
@@ -316,6 +328,9 @@ def _exportable_report(
     confidentiality: Confidentiality,
     timeline_limit: int,
 ) -> IncidentReport:
+    # Un caso aprobado se exporta siempre desde su versión final, no se reconstruye.
+    if (final := final_version(conn, case_id, language)) is not None:
+        return IncidentReport.model_validate_json(final)
     report = build_incident_report(
         conn,
         case_id,
@@ -335,6 +350,8 @@ def export_incident_report_json(
     confidentiality: Confidentiality = "internal",
     timeline_limit: int = 100,
 ) -> str:
+    if (final := final_version(conn, case_id, language)) is not None:
+        return final
     return _exportable_report(conn, case_id, language, confidentiality, timeline_limit).to_json()
 
 

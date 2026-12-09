@@ -271,6 +271,8 @@ def _show_report(report: verify_app.VerifyReport) -> None:
             f"({report.ledger_entries} entradas del ledger, {report.artifacts} artefactos)",
             highlight=False,
         )
+        if report.signed_by:
+            console.print(f"  versión final firmada con {report.signed_by}", markup=False)
     else:
         console.print(f"[red]✗[/red] {report.case_id}: {len(report.problems)} problema(s)")
         for p in report.problems:
@@ -907,3 +909,27 @@ def review(
     if decisions:
         console.print(f"Caso {_REVIEW_STATE.get(view.case.state, view.case.state)}.", markup=False)
     _show_review(view)
+
+
+@app.command()
+def keygen(
+    path: Annotated[
+        Path,
+        typer.Argument(
+            help="Ruta de la clave privada; la pública queda en <ruta>.pub", dir_okay=False
+        ),
+    ],
+) -> None:
+    """Crea la clave Ed25519 que firma los casos aprobados. Guárdala fuera de la base."""
+    try:
+        fingerprint = verify_app.generate_signing_key(path)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(f"Clave de firma creada: {path} (pública: {path}.pub)", markup=False)
+    console.print(f"Huella {fingerprint}", markup=False)
+    console.print(
+        "Para aprobar casos: SOC_SIGNING_KEY=<ruta>. Para verificarlos sin la privada: "
+        "SOC_SIGNING_PUBLIC_KEY=<ruta>.pub",
+        markup=False,
+    )
