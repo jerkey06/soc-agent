@@ -74,9 +74,30 @@ docker compose -p soc-agent run --rm --build app vigil cases
 Comprueba un caso conocido con `vigil verify` y la clave pública original
 antes de reanudar el servicio. La actualización aplica la migración de permisos
 de `vigil_app` y conserva el protocolo de firma de los informes existentes.
-Para volver temporalmente al ejecutable anterior, usa los mismos volúmenes y
-credenciales con la versión anterior. Mantén el respaldo hasta que la
-verificación de casos y artefactos termine correctamente.
+Para volver a la versión anterior después de firmar casos con VIGIL, restaura
+la copia previa en un entorno aparte. La versión anterior solo entiende el
+dominio de firma histórico. Conserva ambos entornos si hay casos nuevos que
+debas mantener.
+
+**Trasladar los datos a los nombres nuevos.** Si quieres usar también el
+proyecto Compose `vigil`, la base `vigil` y el usuario `vigil_app_user`, restaura
+el respaldo en una instalación nueva. Para ensayarlo, usa un proyecto Compose
+distinto, una base vacía y un almacén nuevo. Si ambos proyectos exponen
+PostgreSQL, asigna al destino un `POSTGRES_PORT` distinto. Usa `docker compose
+up -d --wait db` para arrancar solo la base de destino antes de restaurar. Así
+se crean los roles, incluidos los necesarios para recuperar los permisos
+históricos. El destino de la restauración debe ser una ruta nueva. Si el
+volumen de originales ya está montado, restaura en un subdirectorio nuevo,
+por ejemplo `/home/vigil/artifacts/restaurados`. Pasa esa misma ruta en
+`VIGIL_ARTIFACT_DIR` al ejecutar la aplicación en el destino.
+
+Sigue el [procedimiento de restauración](../CONTRIBUTING.md#respaldo-y-restauración).
+Tras restaurar, aplica las migraciones como `vigil_owner`. Conéctate después
+como `vigil_app_user` y comprueba los casos, el JSON de un informe aprobado y
+la firma con la clave pública original. Mantén el origen y el respaldo hasta
+que terminen las comprobaciones. Para el traslado definitivo, haz el último
+respaldo con la aplicación de origen detenida si necesitas conservar todos los
+cambios efectuados durante el ensayo.
 
 ## 2. Configuración
 

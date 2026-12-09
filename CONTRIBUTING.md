@@ -81,21 +81,30 @@ vacía y `VIGIL_ARTIFACT_DIR` a una ruta nueva fuera del respaldo.
 
 ```bash
 python scripts/backup.py restore ./respaldo-vigil
+alembic upgrade head
+```
+
+Ejecuta las migraciones con el propietario de la base y después cambia
+`VIGIL_DATABASE_URL` a la conexión del usuario regular de la aplicación. Para
+verificar casos aprobados, configura `VIGIL_SIGNING_PUBLIC_KEY` con la clave
+pública original y usa un ID que figure en la lista de casos.
+
+```bash
 vigil cases
 vigil verify INC-00142
 ```
 
-Tras restaurar, usa el usuario regular de la aplicación y el ID de un caso
-restaurado. Para verificar casos aprobados, configura `VIGIL_SIGNING_PUBLIC_KEY`
-con la clave pública original. La restauración valida primero los archivos y
+La restauración valida primero los archivos y
 ejecuta `pg_restore` en una transacción. Si se interrumpe abruptamente, comprueba
 el estado del destino y repite la prueba en una base vacía y una ruta nueva.
 
 La prueba integral se activa con `VIGIL_BACKUP_TEST_URL` y
 `VIGIL_RESTORE_TEST_URL`. Apunta a dos bases vacías y desechables, con permiso
-para migrar la primera y los roles `vigil_app` y `soc_app` provisionados en la segunda.
-Ejecuta `python -m pytest tests/test_backup.py` en un entorno con los clientes
-PostgreSQL.
+para crear roles en el origen y migrar el destino. Si son clústeres distintos,
+provisiona `soc_app` en el destino para recuperar los permisos del respaldo
+anterior. Ejecuta `python -m pytest tests/test_backup.py` con los clientes
+PostgreSQL disponibles. La prueba restaura la revisión `0011`, aplica la
+migración de VIGIL y comprueba el informe, el ledger y los permisos.
 
 ### CLI
 
@@ -328,7 +337,9 @@ Al aprobar o escalar, el caso queda **firmado** (H5-06):
   `vigil_app` solo puede insertar y leer). Desde entonces `vigil report` exporta esa versión y no la
   reconstruye.
 - El ledger registra sus SHA-256 (`report_final`) y la firma Ed25519 de esa entrada
-  (`report_signature`), que encadena todo el caso.
+  (`report_signature`), que encadena todo el caso. Las firmas nuevas incluyen
+  `signature_domain: vigil/v2`. Las entradas históricas sin ese campo se
+  verifican con el dominio original `soc-agent/v1`.
 - La clave privada vive **fuera de la base**, en el archivo de `VIGIL_SIGNING_KEY`. Sin ella no se
   puede aprobar ni escalar. Créala una vez:
 

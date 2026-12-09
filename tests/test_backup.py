@@ -75,7 +75,7 @@ def test_backup_round_trip_isolated(tmp_path, monkeypatch):
     _check_isolated(source_url, target_url)
     monkeypatch.setenv("VIGIL_DATABASE_URL", source_url)
     config = Config(toml_file=str(Path(__file__).parents[1] / "pyproject.toml"))
-    command.upgrade(config, "head")
+    command.upgrade(config, "0011")
 
     source_engine = sa.create_engine(source_url)
     target_engine = sa.create_engine(target_url)
@@ -130,6 +130,9 @@ def test_backup_round_trip_isolated(tmp_path, monkeypatch):
         blob.write_bytes(text)
         assert operations.main(["restore", str(output)]) == 0
         restored_store = ArtifactStore(restored)
+        with target_engine.connect() as conn:
+            assert conn.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0011"
+        command.upgrade(config, "head")
         public_key = signing.load_public(key.with_name(key.name + ".pub"))
         with target_engine.connect() as conn:
             assert {item.id for item in cases.list_cases(conn)} == {first, second}
