@@ -5,6 +5,9 @@ from pathlib import Path
 
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
 from soc_agent.reporting.docx_template import render_template, xml_text
@@ -31,13 +34,21 @@ class _ReportDocument:
         normal.font.name = "Calibri"
         normal.font.size = Pt(11)
         normal.paragraph_format.line_spacing = 1.12
-        normal.paragraph_format.space_after = Pt(4)
+        normal.paragraph_format.space_after = Pt(3)
         for name, size in (("Title", 26), ("Heading 1", 15), ("Heading 2", 11)):
             style = document.styles[name]
             style.font.name = "Calibri"
             style.font.size = Pt(size)
             style.font.color.rgb = RGBColor(0, 0, 0)
             style.paragraph_format.keep_with_next = True
+            if name != "Title":
+                style.paragraph_format.space_before = Pt(13 if name == "Heading 1" else 7)
+                style.paragraph_format.space_after = Pt(5)
+        title_properties = document.styles["Title"].element.get_or_add_pPr()
+        border = title_properties.find(qn("w:pBdr"))
+        if border is not None:
+            title_properties.remove(border)
+
         tag = document.styles.add_style("Report Metadata", WD_STYLE_TYPE.PARAGRAPH)
         tag.base_style = normal
         tag.font.size = Pt(10)
@@ -49,6 +60,12 @@ class _ReportDocument:
         section.bottom_margin = Inches(0.78)
         section.left_margin = section.right_margin = Inches(0.9)
         section.header.paragraphs[0].text = "SOC Agent"
+        footer = section.footer.paragraphs[0]
+        footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        footer.add_run(f"{self._label('page')} ")
+        page_number = OxmlElement("w:fldSimple")
+        page_number.set(qn("w:instr"), "PAGE")
+        footer._p.append(page_number)
 
         metadata = report.document_information
         status = field_text("report_status", metadata.report_status, self.lang)
@@ -72,7 +89,7 @@ class _ReportDocument:
             paragraph.add_run("  " + xml_text(field_text(key, value, self.lang)))
             if record:
                 if index == len(values) - 1:
-                    paragraph.paragraph_format.space_after = Pt(10)
+                    paragraph.paragraph_format.space_after = Pt(8)
                 else:
                     paragraph.paragraph_format.keep_with_next = True
 

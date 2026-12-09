@@ -44,6 +44,9 @@ def test_docx_preserves_sections_timeline_and_evidence(language, title, first, l
     assert sections[0] == first and sections[-1] == last
     assert doc.core_properties.title == title
     assert doc.core_properties.language == language
+    footer = doc.sections[0].footer.paragraphs[0]
+    assert footer.text.strip() == ("Página" if language == "es" else "Page")
+    assert footer._p.find(qn("w:fldSimple")).get(qn("w:instr")) == "PAGE"
     for value in (
         SUSPICIOUS_TEXT,
         "María García",
