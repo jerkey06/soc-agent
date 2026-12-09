@@ -1,4 +1,3 @@
-import json
 import tomllib
 
 import pytest
@@ -9,27 +8,6 @@ from vigil_investigate.app import setup as setup_app
 from vigil_investigate.cli.main import app
 from vigil_investigate.tools import intel as intel_tools
 from vigil_investigate.tools.intel import ProviderError
-
-MODELS = {"data": [{"id": "openai/gpt-4o-mini"}, {"id": "openai/gpt-4o"}, {"id": "x/otro"}]}
-
-
-@pytest.fixture
-def net(monkeypatch):
-    """Red falsa: OpenRouter acepta sk-buena, OTX y VirusTotal aceptan buena."""
-    calls = []
-
-    def get(url, headers, timeout):
-        calls.append((url, headers))
-        if url.endswith("/models"):
-            return 200, None, json.dumps(MODELS).encode()
-        good = headers.get("Authorization") == "Bearer sk-buena" or "buena" in (
-            headers.get("X-OTX-API-KEY"),
-            headers.get("x-apikey"),
-        )
-        return (200 if good else 401), None, b"{}"
-
-    monkeypatch.setattr(intel_tools, "http_get", get)
-    return calls
 
 
 def test_save_keeps_other_keys_and_writes_valid_toml(cfg):

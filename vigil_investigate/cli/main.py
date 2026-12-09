@@ -34,6 +34,7 @@ from vigil_investigate.app import (
     workspace,
 )
 from vigil_investigate.app import corrections as corrections_app
+from vigil_investigate.app import doctor as doctor_app
 from vigil_investigate.app import intel as intel_app
 from vigil_investigate.app import review as review_app
 from vigil_investigate.app import (
@@ -106,13 +107,18 @@ def _fail(e: Exception) -> None:
 @app.callback(invoke_without_command=True)
 def main(ctx: typer.Context) -> None:
     """Carga la configuración e inicia la sesión interactiva por defecto."""
-    try:
-        config.load()  # antes que nada lea el entorno
-        keychain.load()  # antes de observability: así los logs también los ocultan
-        observability.configure()
-    except (ValueError, OSError) as e:
-        _fail(e)
-        raise typer.Exit(2) from None
+    # Orden: el archivo antes que nada lea el entorno; el llavero antes de observability,
+    # para que los logs también oculten los secretos.
+    for step in (config.load, keychain.load, observability.configure):
+        try:
+            step()
+        except (ValueError, OSError) as e:
+            # config y doctor tienen que poder arrancar con el archivo roto: son el arreglo.
+            if ctx.invoked_subcommand not in ("config", "doctor"):
+                _fail(e)
+                raise typer.Exit(2) from None
+            if ctx.invoked_subcommand == "config":
+                _warn(str(e))
     if ctx.invoked_subcommand is None:
         session()
 
@@ -1472,3 +1478,34 @@ def config_edit() -> None:
         console.print("Corrige el archivo con vigil config edit: así no arrancará.", markup=False)
         raise typer.Exit(2) from None
     console.print(f"{path} es válido.", markup=False)
+
+
+# --- Diagnóstico (H6-07) ---
+
+_CHECK_MARK = {
+    "ok": "[green]ok   [/green]",
+    "aviso": "[yellow]aviso[/yellow]",
+    "fallo": "[red]fallo[/red]",
+}
+
+
+@app.command()
+def doctor(
+    check: Annotated[
+        bool, typer.Option("--check/--no-check", help="Comprueba claves y modelo en línea")
+    ] = True,
+) -> None:
+    """Diagnostica Python, configuración, Docker, base de datos, TShark, claves y modelo.
+
+    Cada fallo trae el arreglo sugerido. Sale con código 1 si algo falla.
+    """
+    checks = doctor_app.run(online=check)
+    for c in checks:
+        console.print(f"{_CHECK_MARK[c.status]} {c.name}: {c.detail}", highlight=False)
+        if c.fix and c.status != "ok":
+            console.print(f"{'':6}→ {c.fix}", markup=False, highlight=False)
+    failed = sum(c.status == "fallo" for c in checks)
+    warned = sum(c.status == "aviso" for c in checks)
+    console.print(f"{failed} fallos, {warned} avisos.", markup=False)
+    if failed:
+        raise typer.Exit(1)

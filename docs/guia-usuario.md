@@ -174,11 +174,29 @@ vigil config edit                       # abre config.toml y lo valida al cerrar
 `set` comprueba la clave y el valor igual que al arrancar y guarda en el [archivo de
 configuración](#archivo-de-configuración). Si una variable de entorno con valor tapa ese ajuste,
 lo avisa: el archivo cambia, pero sigue mandando la variable. `edit` usa `$VISUAL` o `$EDITOR`, o el
-Bloc de notas en Windows y `vi` en el resto; si el archivo queda mal, lo dice al salir. Los
-secretos no pasan por aquí: van con `vigil secret set`.
+Bloc de notas en Windows y `vi` en el resto; si el archivo queda mal, lo dice al salir. Con el
+archivo roto, el resto de comandos no arranca, pero `vigil config` y `vigil doctor` sí, para poder
+arreglarlo. Los secretos no pasan por aquí: van con `vigil secret set`.
 
 En la sesión interactiva, `/config` hace lo mismo que `list`, `get` y `set`
 (`/config llm.model openai/gpt-4o`), y el cambio vale enseguida, sin reiniciar la sesión.
+
+### Comprobar la instalación
+
+```bash
+vigil doctor              # con red: prueba las claves y busca el modelo
+vigil doctor --no-check   # sin salir de la máquina
+```
+
+Revisa, en orden: Python, el archivo de configuración, Docker, la base de datos y sus
+migraciones, el almacén de originales, el sandbox de TShark, la clave y el modelo del proveedor,
+y las fuentes de inteligencia activadas con sus claves. Cada línea dice `ok`, `aviso` o `fallo`,
+y los avisos y fallos traen el arreglo sugerido debajo. Sale con código 1 si algo falla, así que
+sirve también en scripts.
+
+Un aviso no impide trabajar: sin Docker o sin el sandbox no se analizan capturas, y un servicio
+que no responde no prueba que la clave sea mala. La comprobación de VirusTotal gasta una consulta
+de su cuota.
 
 ### Archivo de configuración
 
