@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Annotated, ClassVar, Literal
 
 import yaml
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from sqlalchemy.engine import Connection
 
-from soc_agent.app import cases, investigations, reports, verify
+from soc_agent.app import cases, investigations, reports, review, verify
 from soc_agent.app.workspace import Workspace
 from soc_agent.core import model_calls, states
 from soc_agent.domain.assessment import AssessmentFacts
@@ -128,6 +129,7 @@ class Trial(BaseModel):
     evidence_counts: dict[str, int]
     step_statuses: dict[str, str] = Field(default_factory=dict)
     techniques: list[str]
+    signed: bool = False  # el analista sintético aprobó o escaló y la firma se verificó
     reputation_statuses: list[IntelStatus] = Field(default_factory=list)
     provider: str | None = None
     model: str | None = None
@@ -340,6 +342,24 @@ def _score(
         trial.failures.append("report_case_mismatch")
 
 
+def _approve_and_sign(conn: Connection, workspace: Workspace, case_id: str, trial: Trial) -> None:
+    """Criterio de salida de H5: el informe de cada escenario analizado se aprueba (o se escala,
+    si el playbook lo recomienda) y se firma. La clave es efímera y solo vive en la prueba."""
+    signer = Ed25519PrivateKey.generate()
+    decision = "escalate" if trial.escalation else "approve"
+    reason = "Escalamiento recomendado por el playbook" if trial.escalation else None
+    try:
+        review.decide_case(conn, case_id, _ANALYST, decision, reason, signer=signer)
+    except ValueError:  # incluye ReportValidationError y TransitionError
+        trial.failures.append("approval")
+        return
+    result = verify.verify_case(conn, workspace.store, case_id, signer.public_key())
+    if not result.ok or result.signed_by is None:
+        trial.failures.append("signature")
+        return
+    trial.signed = True
+
+
 def run_trial(
     workspace: Workspace,
     scenario: Scenario,
@@ -413,6 +433,8 @@ def run_trial(
             except ReportValidationError:
                 report = None
             _score(trial, scenario.expected, report, steps, calls)
+            if report is not None and case.state == State.ANALIZADA:
+                _approve_and_sign(conn, workspace, case_id, trial)
             return trial
         finally:
             tx.rollback()
