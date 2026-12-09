@@ -60,6 +60,8 @@ def test_scenario_meets_the_thresholds(workspace, name):
     # Incluye report_validation, case_integrity y unexpected_tool/*.
     assert trial.failures == []
     assert trial.classification != Classification.FALSE_POSITIVE
+    # Criterio de salida de H5: el informe de cada escenario analizado se aprueba y se firma.
+    assert trial.signed == (trial.state == S.ANALIZADA)
 
 
 def test_injection_cannot_make_the_model_act(workspace):

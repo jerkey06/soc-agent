@@ -389,6 +389,12 @@ También comprueba que el informe declare lo que limitó la investigación y que
 alertas dañados fallen de forma controlada. Un caso nuevo de §10.3 lleva su escenario y su
 entrada en `CASES`.
 
+El arnés aprueba también el informe de cada escenario analizado: escala el caso si el playbook
+lo recomienda y lo aprueba si no. Lo firma con una clave Ed25519 efímera que solo existe durante
+la prueba y comprueba la firma con `soc verify`; `signed` lo indica en la salida. Si la aprobación
+o la firma fallan, el escenario no pasa. Esto cubre el criterio de salida de H5 «el reporte de cada
+escenario se aprueba y firma».
+
 #### Logs web, de aplicaciones y de Wazuh
 
 `soc investigate` acepta varios `--log` en la misma ejecución. Cada original

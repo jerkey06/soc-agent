@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel
 from sqlalchemy.engine import Connection
 
@@ -64,10 +65,17 @@ def correct_case(
 
 
 def decide_case(
-    conn: Connection, case_id: str, analyst: str, decision: Decision, reason: str | None = None
+    conn: Connection,
+    case_id: str,
+    analyst: str,
+    decision: Decision,
+    reason: str | None = None,
+    *,
+    signer: Ed25519PrivateKey | None = None,
 ) -> Investigation:
     """Aprobar o escalar exige que el informe supere las validaciones bloqueantes y una clave
-    de firma (SOC_SIGNING_KEY): deja la versión final del informe, inmutable y firmada."""
+    de firma (SOC_SIGNING_KEY, o signer): deja la versión final del informe, inmutable y firmada.
+    """
     if decision == "more":
         return review.decide(conn, case_id, analyst, _TARGETS[decision], reason)
     case = states.get(conn, case_id)
@@ -76,7 +84,7 @@ def decide_case(
             f"El caso {case_id} está {case.state}: solo se revisa un caso analizado"
         )
     validate_report(*([reports.build_incident_report(conn, case_id)] * 2))
-    signer = signing.private_key_from_env()  # antes de cambiar nada
+    signer = signer or signing.private_key_from_env()  # antes de cambiar nada
     with conn.begin_nested():
         case = review.decide(conn, case_id, analyst, _TARGETS[decision], reason)
         finals = {}
