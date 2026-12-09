@@ -1,0 +1,13 @@
+id: phishing
+version: 1
+activation:
+  alert_category: phishing
+required_data: [artifact_id]
+steps:
+  - id: mail
+    tool: email.analyze
+    args:
+      artifact_id: {from_fact: artifact_id}
+escalate_if:
+  - mail.sender_mismatches > 0
+  - mail.declared_dmarc_failures > 0

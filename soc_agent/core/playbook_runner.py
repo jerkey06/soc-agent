@@ -230,6 +230,8 @@ def _result_gap(step: Step, run: ToolResult) -> TelemetryGap | None:
         message = f"El paso requerido {step.id} devolvió resultados parciales"
     else:
         return None
+    if run.limitations:
+        message += ". " + ". ".join(run.limitations[:3])
     return TelemetryGap(
         kind=kind,
         message=message,
