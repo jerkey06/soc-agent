@@ -1,0 +1,119 @@
+"""Cola de capturas entre la aplicación y el ejecutor aislado."""
+
+import json
+import os
+import re
+import stat
+import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import BinaryIO
+from uuid import uuid4
+
+MAX_CAPTURE_BYTES = 500_000_000
+MAX_PACKETS = 1_000_000
+QUEUE_ROOT = Path("/home/soc/pcap")
+_JOB_ID = re.compile(r"[0-9]{20}-[0-9a-f]{32}")
+_RESULT_BYTES = 256
+_CHUNK = 1024 * 1024
+
+
+class CaptureStatus(StrEnum):
+    OK = "ok"
+    INVALID_CAPTURE = "invalid_capture"
+    TOO_LARGE = "too_large"
+    PACKET_LIMIT = "packet_limit"
+    TIMEOUT = "timeout"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class CaptureResult:
+    status: CaptureStatus
+    packets: int | None = None
+
+
+@contextmanager
+def open_regular(path: Path) -> Iterator[BinaryIO]:
+    """Evita seguir enlaces o esperar en un FIFO en los volúmenes compartidos."""
+    if path.is_symlink():
+        raise ValueError("La cola admite solo archivos regulares")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags | getattr(os, "O_BINARY", 0))
+    # TShark recibe este descriptor en stdin y debe ver el mismo offset que Python.
+    with os.fdopen(fd, "rb", buffering=0) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("La cola admite solo archivos regulares")
+        yield stream
+
+
+def valid_job_id(job_id: str) -> bool:
+    return _JOB_ID.fullmatch(job_id) is not None
+
+
+class PcapQueue:
+    def __init__(self, root: Path = QUEUE_ROOT) -> None:
+        self.inbox = root / "inbox"
+        self.outbox = root / "outbox"
+
+    def _paths(self, job_id: str) -> tuple[Path, Path]:
+        if not valid_job_id(job_id):
+            raise ValueError("ID de trabajo de captura inválido")
+        return self.inbox / f"{job_id}.pcap", self.outbox / f"{job_id}.json"
+
+    def submit(self, source: BinaryIO) -> str:
+        """Encola un original del caso ya abierto por el llamador."""
+        size = 0
+        with tempfile.TemporaryDirectory(dir=self.inbox) as stage:
+            path = Path(stage) / "data"
+            with path.open("wb") as output:
+                while chunk := source.read(_CHUNK):
+                    size += len(chunk)
+                    if size > MAX_CAPTURE_BYTES:
+                        raise ValueError("La captura supera el límite de 500 MB")
+                    output.write(chunk)
+            job_id = f"{time.time_ns():020d}-{uuid4().hex}"
+            capture, _ = self._paths(job_id)
+            path.replace(capture)
+        return job_id
+
+    def result(self, job_id: str) -> CaptureResult | None:
+        """Lee un resultado completo. Devuelve None mientras esté pendiente."""
+        _, path = self._paths(job_id)
+        try:
+            with open_regular(path) as stream:
+                data = stream.read(_RESULT_BYTES + 1)
+        except FileNotFoundError:
+            return None
+
+        try:
+            if len(data) > _RESULT_BYTES:
+                raise ValueError
+            value = json.loads(data.decode("utf-8"))
+            if not isinstance(value, dict) or value.keys() != {"status", "packets"}:
+                raise ValueError
+            status = CaptureStatus(value["status"])
+            packets = value["packets"]
+            if status == CaptureStatus.OK:
+                if type(packets) is not int or not 0 <= packets <= MAX_PACKETS:
+                    raise ValueError
+            elif packets is not None:
+                raise ValueError
+        except ValueError:
+            raise ValueError("Resultado de la cola de capturas inválido") from None
+        return CaptureResult(status, packets)
+
+    def remove_completed(self, job_id: str) -> None:
+        """Libera la copia de trabajo tras consumir el resultado."""
+        capture, output = self._paths(job_id)
+        if self.result(job_id) is None:
+            if capture.exists():
+                raise ValueError("Solo se puede retirar un trabajo terminado")
+            return
+        capture.unlink(missing_ok=True)
+        (self.outbox / f"{job_id}.started").unlink(missing_ok=True)
+        output.unlink(missing_ok=True)
