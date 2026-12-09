@@ -26,8 +26,10 @@ class OcsfClass(IntEnum):
     """class_uid de OCSF que usa el MVP."""
 
     PROCESS_ACTIVITY = 1007
+    SCRIPT_ACTIVITY = 1009
     AUTHENTICATION = 3002
     NETWORK_ACTIVITY = 4001
+    DNS_ACTIVITY = 4003
 
 
 class AuthActivity(IntEnum):

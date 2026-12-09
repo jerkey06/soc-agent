@@ -15,7 +15,7 @@ from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.observability import log_context
 from soc_agent.storage.tables import artifact, event
-from soc_agent.tools.logs import linux_auth, windows_security
+from soc_agent.tools.logs import linux_auth, powershell, sysmon, windows_security
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +31,16 @@ PARSERS = {
     windows_security.NAME: (
         windows_security.PARSER,
         lambda case, art, year, tz: windows_security.WindowsSecurityParser(
+            windows_security.Options(case, art)
+        ),
+    ),
+    sysmon.NAME: (
+        sysmon.PARSER,
+        lambda case, art, year, tz: sysmon.SysmonParser(windows_security.Options(case, art)),
+    ),
+    powershell.NAME: (
+        powershell.PARSER,
+        lambda case, art, year, tz: powershell.PowerShellParser(
             windows_security.Options(case, art)
         ),
     ),
