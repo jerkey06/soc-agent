@@ -10,6 +10,7 @@ from soc_agent.cli.main import app
 from soc_agent.pcap import worker
 from soc_agent.pcap.models import CaptureAnalysis, DnsFinding
 from soc_agent.pcap.queue import CaptureResult, CaptureStatus, PcapQueue
+from soc_agent.tools import email
 
 runner = CliRunner()
 
@@ -96,3 +97,84 @@ def test_missing_queue_reports_how_to_start_worker(capture):
     out = runner.invoke(app, ["analyze", str(path)])
     assert out.exit_code == 2
     assert "perfil pcap" in out.stderr
+
+
+def test_analyze_email_locally_with_text_and_json(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOC_DATABASE_URL", raising=False)
+    monkeypatch.delenv("SOC_ARTIFACT_DIR", raising=False)
+
+    def no_capture(_):
+        pytest.fail("Analizar un correo no debe usar la cola PCAP")
+
+    monkeypatch.setattr(captures, "analyze", no_capture)
+    message = tmp_path / "mensaje de prueba.EML"
+    raw = (
+        b"From: ana@origen.example\r\n"
+        b"Reply-To: otro@respuesta.example\r\n"
+        b"Authentication-Results: mx.example; dmarc=fail\r\n"
+        b"Subject: Aviso\r\n\r\n"
+        b"https://pagina.example/aviso\r\n"
+    )
+    message.write_bytes(raw)
+    result = runner.invoke(app, ["analyze", str(message)])
+    assert result.exit_code == 0
+    assert "Autenticación declarada, sin verificación" in result.stdout
+    assert "DMARC fail" in result.stdout
+    assert "origen.example → respuesta.example" in result.stdout
+    assert "1 URLs" in result.stdout
+
+    result = runner.invoke(app, ["analyze", str(message), "--json"])
+    assert result.exit_code == 0
+    report = json.loads(result.stdout)
+    assert report["status"] == "ok"
+    assert report["analysis"]["artifact_id"] is None
+    assert report["analysis"]["authentication_verified"] is False
+    assert report["analysis"]["urls"] == [
+        {"value": "https://pagina.example/aviso", "source_refs": ["mime:1"]},
+    ]
+    assert message.read_bytes() == raw
+
+
+def test_analyze_email_partial_keeps_available_analysis(tmp_path):
+    message = tmp_path / "partial.eml"
+    message.write_bytes(
+        b"From: ana@example.test\r\n"
+        b"Content-Type: application/octet-stream\r\n"
+        b"Content-Disposition: attachment; filename=datos.txt\r\n"
+        b"Content-Transfer-Encoding: base64\r\n\r\n@@@\r\n"
+    )
+    result = runner.invoke(app, ["analyze", str(message), "--json"])
+    assert result.exit_code == 0
+    report = json.loads(result.stdout)
+    assert report["status"] == "partial"
+    assert report["analysis"]["attachments"][0]["sha256"] is None
+    assert "Hay partes MIME sin contenido decodificable" in report["limitations"]
+
+
+def test_analyze_invalid_eml_returns_structured_error(tmp_path):
+    message = tmp_path / "invalid.eml"
+    message.write_bytes(b"texto sin cabeceras")
+    result = runner.invoke(app, ["analyze", str(message), "--json"])
+    assert result.exit_code == 1
+    assert json.loads(result.stdout) == {
+        "status": "error",
+        "analysis": None,
+        "limitations": ["No se reconocieron cabeceras de correo"],
+    }
+    assert not result.stderr
+
+
+def test_analyze_eml_rejects_oversize(tmp_path, monkeypatch):
+    message = tmp_path / "oversize.eml"
+    message.write_bytes(b"From: ana@example.test\r\n\r\nHola")
+    monkeypatch.setattr(email, "MAX_MESSAGE_BYTES", 20)
+    result = runner.invoke(app, ["analyze", str(message)])
+    assert result.exit_code == 1
+    assert "10 MiB" in result.stderr
+
+
+def test_analyze_email_file_access_error(tmp_path):
+    result = runner.invoke(app, ["analyze", str(tmp_path / "missing.eml"), "--json"])
+    assert result.exit_code == 2
+    assert "Error al analizar el correo" in result.stderr
+    assert not result.stdout

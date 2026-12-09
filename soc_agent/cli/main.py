@@ -17,7 +17,7 @@ from rich.text import Text
 
 from soc_agent import observability
 from soc_agent.app import attack as attack_app_uc
-from soc_agent.app import captures, cases, investigations, models, reports, workspace
+from soc_agent.app import captures, cases, emails, investigations, models, reports, workspace
 from soc_agent.app import intel as intel_app
 from soc_agent.app import timeline as timeline_app
 from soc_agent.app import verify as verify_app
@@ -352,16 +352,66 @@ _FINDING_NAMES = {
 }
 
 
+def _analyze_email(path: Path, json: bool) -> None:
+    try:
+        result = emails.analyze(path)
+    except ERRORS as e:
+        typer.echo(f"Error al analizar el correo. {e}", err=True)
+        raise typer.Exit(2) from None
+
+    data = result.data
+    if json:
+        typer.echo(
+            jsonlib.dumps(
+                {
+                    "status": result.status,
+                    "analysis": data.model_dump(mode="json") if data is not None else None,
+                    "limitations": result.limitations,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    if data is None:
+        if not json:
+            for line in result.limitations:
+                typer.echo(line, err=True)
+        raise typer.Exit(1)
+    if json:
+        return
+
+    console.print(
+        f"Correo · {len(data.headers)} cabeceras · {len(data.urls)} URLs · "
+        f"{len(data.attachments)} adjuntos",
+        markup=False,
+    )
+    console.print("Autenticación declarada, sin verificación.", markup=False)
+    for claim in data.authentication_claims:
+        console.print(f"{claim.method.upper()} {claim.result} · {claim.source_ref}", markup=False)
+    for item in data.sender_mismatches:
+        refs = ", ".join(item.source_refs)
+        console.print(
+            f"Dominios distintos · {item.from_domain} → {item.compared_domain} · {refs}",
+            markup=False,
+        )
+    for line in data.limitations:
+        console.print(line, markup=False)
+
+
 @app.command()
 def analyze(
-    capture_path: Annotated[
-        Path, typer.Argument(help="Ruta de la captura PCAP o PCAPNG", dir_okay=False)
+    path: Annotated[
+        Path, typer.Argument(help="Ruta de una captura PCAP, PCAPNG o correo .eml", dir_okay=False)
     ],
     json: Annotated[bool, typer.Option("--json", help="Análisis completo en JSON")] = False,
 ) -> None:
-    """Analiza una captura local con TShark en el contenedor aislado."""
+    """Analiza un correo local o una captura con TShark aislado."""
+    if path.suffix.casefold() == ".eml":
+        _analyze_email(path, json)
+        return
+
     try:
-        result = captures.analyze(capture_path)
+        result = captures.analyze(path)
     except ERRORS as e:
         typer.echo(f"Error al analizar la captura. {e}", err=True)
         raise typer.Exit(2) from None
