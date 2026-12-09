@@ -1,5 +1,4 @@
 # Entorno local del MVP: aplicación + PostgreSQL (diseño técnico §10).
-# El ejecutor aislado de TShark se añade en H4-01.
 name: soc-agent
 
 x-owner-url: &owner-url postgresql+psycopg://${POSTGRES_USER:-soc_owner}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-soc_agent}
@@ -48,6 +47,8 @@ services:
       VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
     volumes:
       - artifacts:/home/soc/artifacts
+      - pcap-inbox:/home/soc/pcap/inbox
+      - pcap-outbox:/home/soc/pcap/outbox
       - ./entrada:/home/soc/entrada:ro # archivos para /adjuntar, en solo lectura
     stdin_open: true
     tty: true
@@ -56,6 +57,29 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  tshark:
+    profiles: ["pcap"]
+    build:
+      context: .
+      dockerfile: docker/tshark.Dockerfile
+    network_mode: none
+    read_only: true
+    init: true
+    restart: on-failure
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.5
+    mem_limit: 384m
+    memswap_limit: 384m
+    pids_limit: 32
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m
+    volumes:
+      - pcap-inbox:/home/soc/pcap/inbox:ro
+      - pcap-outbox:/home/soc/pcap/outbox
+
 volumes:
   db-data:
   artifacts:
+  pcap-inbox:
+  pcap-outbox:

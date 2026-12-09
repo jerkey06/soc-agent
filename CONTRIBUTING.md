@@ -187,6 +187,36 @@ la autorización de la actividad. La investigación se ejecuta localmente.
 `soc report` imprime el JSON validado. Si falla una validación bloqueante, imprime
 el error en stderr y devuelve el código 2.
 
+### Ejecutor aislado de capturas
+
+Activa el perfil `pcap` de Compose para arrancar el ejecutor de TShark.
+La comprobación usa capturas sintéticas desde el contenedor de aplicación.
+Cubre PCAP, PCAPNG, una captura truncada y un archivo que supera el límite.
+
+```bash
+docker compose --profile pcap up -d --build tshark
+docker compose --profile pcap run --rm --build --no-deps -T app python - < scripts/check_pcap_worker.py
+```
+
+`PcapQueue.submit(stream)` copia a la cola un original del caso que el
+llamador ya abrió. `PcapQueue.result(job_id)` devuelve `None` mientras
+está pendiente y un `CaptureResult` cuando termina. Al consumir el resultado,
+`PcapQueue.remove_completed(job_id)` libera la copia de trabajo. El resultado
+contiene el estado y, si terminó bien, el número de paquetes. Una interrupción
+del ejecutor marca el trabajo como fallido al reiniciar y deja avanzar la cola.
+Las capturas originales permanecen en el almacén del caso.
+
+El contenedor usa UID 10001, sistema raíz de solo lectura, red desactivada y
+capacidades eliminadas. Recibe la cola de entrada en solo lectura y escribe
+en un volumen separado de resultados. Los límites actuales son 500 MB por
+captura, un millón de paquetes, 300 segundos de TShark, 0,5 CPU, 384 MiB de
+memoria y 32 procesos o hilos. La salida temporal usa un tmpfs de 16 MiB.
+
+Este ejecutor cuenta paquetes. La extracción de campos corresponde a H4-02
+y el comando `soc analyze` corresponde a H4-04. La imagen separada instala
+TShark desde Debian. La revisión de distribución de la imagen y sus avisos
+corresponde a H5-12. [Manual de TShark](https://www.wireshark.org/docs/man-pages/tshark.html)
+
 ### Evaluaciones de investigación
 
 Con las migraciones aplicadas y `SOC_DATABASE_URL` apuntando a una base de pruebas,

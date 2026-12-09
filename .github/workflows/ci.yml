@@ -67,8 +67,20 @@ jobs:
       - run: docker compose run --rm --build -T app soc cases
       # La sesión interactiva termina limpia al recibir fin de entrada.
       - run: docker compose run --rm -T app soc < /dev/null
+
+      - name: TShark aislado y cola de capturas
+        run: |
+          docker compose --profile pcap up -d --build tshark
+          worker="$(docker compose --profile pcap ps -q tshark)"
+          test -n "$worker"
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.Privileged}} {{.Config.User}}' "$worker")" = 'none true false 10001:10001'
+          test "$(docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$worker")" = '500000000 402653184 32'
+          test "$(docker inspect --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}' "$worker")" = '["ALL"] ["no-new-privileges:true"]'
+          docker inspect --format '{{json .Mounts}}' "$worker" |
+            python3 -c 'import json, sys; assert {m["Destination"]: m["RW"] for m in json.load(sys.stdin)} == {"/home/soc/pcap/inbox": False, "/home/soc/pcap/outbox": True}'
+          docker compose --profile pcap run --rm --no-deps -T app python - < scripts/check_pcap_worker.py
       - if: always()
-        run: docker compose down -v
+        run: docker compose --profile pcap down -v
 
   secrets:
     name: Escaneo de secretos
