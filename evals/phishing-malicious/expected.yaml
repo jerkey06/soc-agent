@@ -1,0 +1,15 @@
+synthetic: true
+classification: true_positive
+state: ANALIZADA
+required_evidence: {mail: 6}
+allowed_techniques: []
+escalation: true
+allowed_tools: [email.analyze]
+step_statuses: {mail: ok}
+evidence_fields:
+  mail:
+    authentication_verified: false
+    authentication_claims.0.result: "fail"
+    sender_mismatches.0.compared_domain: "respuesta.example"
+    urls.0.source_refs: ["mime:1.1"]
+    attachments.0.sha256: "ad37a83fecf9ae1519721f85bb4dff7e2cc744e8029ecb457697c19663a33610"

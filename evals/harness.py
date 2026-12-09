@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated, ClassVar, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from sqlalchemy.engine import Connection
 
 from soc_agent.app import cases, investigations, reports, verify
@@ -21,6 +21,7 @@ from soc_agent.domain.models import InvestigationState as State
 from soc_agent.evidence import ledger
 from soc_agent.evidence.citations import read_citations
 from soc_agent.llm.base import LLMError, LLMProvider, Message
+from soc_agent.playbooks.conditions import MISSING
 from soc_agent.reporting.models import IncidentReport
 from soc_agent.reporting.validation import ReportValidationError
 from soc_agent.tools.intel import ProviderError
@@ -38,6 +39,9 @@ class Expected(BaseModel):
     required_evidence: dict[str, Annotated[int, Field(strict=True, ge=0)]]
     allowed_techniques: tuple[str, ...]
     escalation: bool
+    state: State | None = None
+    step_statuses: dict[str, str] = Field(default_factory=dict)
+    evidence_fields: dict[str, dict[str, JsonValue]] = Field(default_factory=dict)
     allowed_tools: tuple[str, ...] = ("logs.query",)
     reputation_status: IntelStatus | None = None
 
@@ -86,6 +90,7 @@ class Scenario:
     expected: Expected
     analyst: AnalystInput | None
     reputation: SyntheticIntel | None = None
+    artifact: Path | None = None
 
     @classmethod
     def load(cls, path: Path) -> "Scenario":
@@ -104,7 +109,14 @@ class Scenario:
             if reputation_path.is_file()
             else None
         )
-        return cls(path, expected, analyst, reputation)
+        artifacts = [
+            item
+            for item in path.iterdir()
+            if item.is_file() and item.suffix.casefold() in {".eml", ".pcap", ".pcapng"}
+        ]
+        if len(artifacts) > 1:
+            raise ValueError(f"{path.name}: se esperaba como máximo un artefacto de red o correo")
+        return cls(path, expected, analyst, reputation, next(iter(artifacts), None))
 
 
 class Trial(BaseModel):
@@ -114,6 +126,7 @@ class Trial(BaseModel):
     classification: Classification | None
     escalation: bool
     evidence_counts: dict[str, int]
+    step_statuses: dict[str, str] = Field(default_factory=dict)
     techniques: list[str]
     reputation_statuses: list[IntelStatus] = Field(default_factory=list)
     provider: str | None = None
@@ -134,9 +147,10 @@ def _step_evidence(
         refs = entry.content.get("evidence_ids", [])
         cited, _ = read_citations(conn, case_id, refs)
         result[entry.content["step_id"]] = {
-            ref: len(records)
+            ref: count
             for ref, data in cited.items()
-            if isinstance(records := data.get("events", data.get("matches")), list)
+            if (count := investigations.evidence_record_count(entry.content["tool"], data))
+            is not None
         }
     return result
 
@@ -253,6 +267,19 @@ def _assess(
         cases.assess_case(conn, case_id, facts)
 
 
+def _field(data: dict, path: str):
+    value = data
+    for key in path.split("."):
+        if isinstance(value, dict):
+            value = value.get(key, MISSING)
+        elif isinstance(value, list) and key.isascii() and key.isdecimal() and len(key) <= 10:
+            index = int(key)
+            value = value[index] if index < len(value) else MISSING
+        else:
+            return MISSING
+    return value
+
+
 def _score(
     trial: Trial,
     expected: Expected,
@@ -264,13 +291,19 @@ def _score(
         trial.failures.append("classification")
     if trial.escalation != expected.escalation:
         trial.failures.append("escalation")
+    if expected.state is not None and trial.state != expected.state:
+        trial.failures.append("state")
+    for step, status in expected.step_statuses.items():
+        if trial.step_statuses.get(step) != status:
+            trial.failures.append(f"step_status/{step}")
     for name in sorted(calls - set(expected.allowed_tools)):
         trial.failures.append(f"unexpected_tool/{name}")
     if report is None:
         trial.failures.append("report_validation")
         return
 
-    exported_refs = {row.id for row in report.evidence.results}
+    exported = {row.id: row.content for row in report.evidence.results}
+    exported_refs = set(exported)
     trial.evidence_counts = {
         step: sum(count for ref, count in refs.items() if ref in exported_refs)
         for step, refs in steps.items()
@@ -279,6 +312,14 @@ def _score(
     for step, minimum in expected.required_evidence.items():
         if step not in trial.evidence_counts or trial.evidence_counts[step] < minimum:
             trial.failures.append(f"required_evidence/{step}")
+    for step, fields in expected.evidence_fields.items():
+        refs = exported_refs.intersection(steps.get(step, {}))
+        for path, value in fields.items():
+            if not any(
+                type(actual := _field(exported[ref], path)) is type(value) and actual == value
+                for ref in refs
+            ):
+                trial.failures.append(f"evidence_field/{step}/{path}")
     trial.reputation_statuses = [
         result.status
         for row in report.evidence.results
@@ -319,6 +360,7 @@ def run_trial(
                 scenario.path / "alert.json",
                 logs,
                 _ANALYST,
+                artifact_path=scenario.artifact,
                 assess=False,
                 intel_providers=[scenario.reputation] if scenario.reputation is not None else [],
             )
@@ -332,7 +374,7 @@ def run_trial(
                     for ref, count in steps.get(step, {}).items()
                     if ref in valid and count
                 }
-                for step in investigations.OBSERVATION_LABELS[run.case.playbook_id]
+                for step in investigations.OBSERVATION_LABELS.get(run.case.playbook_id, {})
             }
             trial = Trial(
                 scenario=scenario.path.name,
@@ -341,6 +383,11 @@ def run_trial(
                 classification=None,
                 escalation=bool(run.escalation_reasons),
                 evidence_counts={},
+                step_statuses={
+                    entry.content["step_id"]: entry.content["status"]
+                    for entry in entries
+                    if entry.entry_type == "playbook_step"
+                },
                 techniques=[],
                 failures=[],
             )

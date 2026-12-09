@@ -73,6 +73,8 @@ OBSERVATION_LABELS = {
         "sigma": "coincidencias de reglas Sigma",
     },
     "malware-hash": {"executions": "ejecuciones del archivo con el hash de la alerta"},
+    "suspicious-network-connection": {"capture": "paquetes"},
+    "phishing": {"mail": "cabeceras"},
 }
 # Proveedor del log de Windows → parser. Sin proveedor reconocido, Seguridad.
 _WINDOWS_PARSERS = {
@@ -146,31 +148,39 @@ def _read_alert(path: Path) -> tuple[bytes, dict, _AlertInput]:
     return raw, payload, _AlertInput.model_validate(payload)
 
 
-def _observation(playbook: str, step: str, content: dict) -> str | None:
+def evidence_record_count(tool: str | None, content: dict) -> int | None:
+    """Cuenta registros observables en una salida citada, incluso si no hubo indicios."""
+    if tool == "pcap.analyze":
+        packets = content.get("packets")
+        return packets if type(packets) is int and packets >= 0 else None
+    field = "headers" if tool == "email.analyze" else "events"
+    records = content.get(field, content.get("matches"))
+    return len(records) if isinstance(records, list) else None
+
+
+def _observation(playbook: str, step: str, tool: str, content: dict) -> str | None:
+    records = evidence_record_count(tool, content)
+    if not records:
+        return None
     if playbook == "suspicious-network-connection" and step == "capture":
-        count = len(content["analysis"]["findings"])
-        return (
-            f"La captura contiene {count} indicios de red referenciados por trama."
-            if count
-            else None
-        )
+        claim = f"La captura contiene {records} paquetes."
+        if content["analysis"]["findings"]:
+            claim += " El análisis registró indicios de red referenciados por trama."
+        return claim
     if playbook == "phishing" and step == "mail":
-        domains = len(content["sender_mismatches"])
-        dmarc = sum(
+        claim = "Se analizaron las cabeceras del correo original."
+        if content["sender_mismatches"]:
+            claim += " Se observaron discrepancias de dominio."
+        if any(
             item["method"] == "dmarc" and item["result"] == "fail"
             for item in content["authentication_claims"]
-        )
-        if domains or dmarc:
-            return (
-                f"El correo contiene {domains} discrepancias de dominio y "
-                f"{dmarc} declaraciones DMARC con resultado fail."
-            )
-        return None
+        ):
+            claim += " El correo declara un fallo DMARC."
+        return claim
     label = OBSERVATION_LABELS.get(playbook, {}).get(step)
     if label is None:
         return None
-    count = len(content.get("events", content.get("matches", ())))
-    return f"La consulta registró {count} {label}."
+    return f"La consulta registró {records} {label}."
 
 
 def _record_observations(conn: Connection, case_id: str, playbook: str) -> tuple[str, ...]:
@@ -182,7 +192,7 @@ def _record_observations(conn: Connection, case_id: str, playbook: str) -> tuple
         refs = entry.content["evidence_ids"]
         cited, _ = read_citations(conn, case_id, refs)
         for ref, content in cited.items():
-            claim = _observation(playbook, entry.content["step_id"], content)
+            claim = _observation(playbook, entry.content["step_id"], entry.content["tool"], content)
             if claim is None:
                 continue
             result = cases.review_claim(
