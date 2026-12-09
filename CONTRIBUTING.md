@@ -104,6 +104,8 @@ soc cases                        # casos recientes (--limit, --json)
 soc verify INC-00142             # código de salida 0 íntegro, 1 con problemas, 2 error
 soc verify INC-00142 --json
 soc timeline INC-00142 --limit 50 --json
+soc reputation 'hxxp://bad[.]example/x.sh'   # fuera de un caso; mismas salvaguardas que intel.lookup
+soc reputation 'https://bad.example/?q=1' --permitir-parametros --json
 ```
 
 La línea de tiempo ordena por hora UTC y conserva la marca original y su procedencia horaria. Para continuar, pasa el objeto JSON de `next_cursor` a `--cursor`. Un cursor nulo indica que llegaste a la última página.
