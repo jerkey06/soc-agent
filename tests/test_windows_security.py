@@ -178,8 +178,20 @@ def test_evtx_goes_through_python_evtx(monkeypatch, tmp_path):
         def __init__(self, buf, offset):
             assert buf[:8] == windows_security.EVTX_MAGIC and offset == 0
 
-        def verify(self):
+        def check_magic(self):
             return True
+
+        def major_version(self):
+            return 3
+
+        def header_chunk_size(self):
+            return 0x1000
+
+        def checksum(self):
+            return self.calculate_checksum()
+
+        def calculate_checksum(self):
+            return 0
 
         def chunks(self):
             return chunks
@@ -194,13 +206,22 @@ def test_evtx_goes_through_python_evtx(monkeypatch, tmp_path):
     assert parser.stats.formats == {"evtx"} and parser.stats.unrecognized == 3
 
 
-def test_empty_evtx_with_valid_header(tmp_path):
-    # Cabecera EVTX 3.1 de 4096 bytes, sin bloques, con CRC32 válido.
+@pytest.mark.parametrize(
+    ("major", "minor", "crc_delta", "unrecognized"),
+    [
+        (3, 1, 0, 0),
+        (3, 2, 0, 0),  # Windows 10/11; FileHeader.verify() de python-evtx lo rechaza
+        (2, 1, 0, 1),
+        (3, 2, 1, 1),  # checksum roto
+    ],
+)
+def test_empty_evtx_header_checks(tmp_path, major, minor, crc_delta, unrecognized):
+    # Cabecera EVTX sintética de 4096 bytes, sin bloques; el CRC32 cubre los primeros 0x78.
     header = bytearray(4096)
     struct.pack_into(
-        "<8sQQQIHHHH", header, 0, windows_security.EVTX_MAGIC, 0, 0, 1, 128, 1, 3, 4096, 0
+        "<8sQQQIHHHH", header, 0, windows_security.EVTX_MAGIC, 0, 0, 1, 128, minor, major, 4096, 0
     )
-    struct.pack_into("<I", header, 0x7C, zlib.crc32(header[:0x78]))
+    struct.pack_into("<I", header, 0x7C, (zlib.crc32(header[:0x78]) + crc_delta) & 0xFFFFFFFF)
     path = tmp_path / "vacio.evtx"
     path.write_bytes(header)
 
@@ -208,7 +229,7 @@ def test_empty_evtx_with_valid_header(tmp_path):
     with path.open("rb") as stream:
         assert list(parser.parse(stream)) == []
     assert parser.stats.formats == {"evtx"}
-    assert parser.stats.records == parser.stats.unrecognized == 0
+    assert parser.stats.records == parser.stats.unrecognized == unrecognized
 
 
 def test_corrupt_evtx_header_with_real_library(tmp_path):
