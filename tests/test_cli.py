@@ -3,9 +3,11 @@ import re
 import stat
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from io import BytesIO
 
 import pytest
 import sqlalchemy as sa
+from docx import Document
 from typer.testing import CliRunner
 
 from soc_agent.app import cases, investigations, reports, timeline, workspace
@@ -383,16 +385,19 @@ def test_investigate_ingests_web_application_and_wazuh_logs(conn, monkeypatch, t
     assert [event.parser for event in result.events] == ["app_json@1", "app_csv@1"]
 
 
-def test_pdf_export_validates_and_writes_binary_output(conn, monkeypatch, tmp_path):
+@pytest.mark.parametrize(("format_name", "magic"), [("pdf", b"%PDF-"), ("docx", b"PK")])
+def test_binary_report_export_validates_and_writes_output(
+    conn, monkeypatch, tmp_path, format_name, magic
+):
     _use(monkeypatch, FakeWorkspace(conn, ArtifactStore(tmp_path / "store")))
     case_id = "INC-TEST-1"
-    path = tmp_path / "informe.pdf"
-    args = ["report", case_id, "--format", "pdf", "--language", "es"]
+    path = tmp_path / f"informe.{format_name}"
+    args = ["report", case_id, "--format", format_name, "--language", "es"]
     result = runner.invoke(app, [*args, "--output", str(path)])
     assert result.exit_code == 0 and not result.stdout
-    assert path.read_bytes().startswith(b"%PDF-")
+    assert path.read_bytes().startswith(magic)
     stream = runner.invoke(app, args)
-    assert stream.exit_code == 0 and stream.stdout_bytes.startswith(b"%PDF-")
+    assert stream.exit_code == 0 and stream.stdout_bytes.startswith(magic)
 
     def invalid(*args):
         raise ValueError("Informe de prueba inválido")
@@ -403,3 +408,60 @@ def test_pdf_export_validates_and_writes_binary_output(conn, monkeypatch, tmp_pa
     assert failed.exit_code == 2 and not failed.stdout
     assert "Informe de prueba inválido" in failed.stderr
     assert path.read_bytes() == before
+
+
+def test_docx_export_with_institutional_template(conn, monkeypatch, tmp_path):
+    _use(monkeypatch, FakeWorkspace(conn, ArtifactStore(tmp_path / "store")))
+    template = tmp_path / "institucional.docx"
+    output = tmp_path / "informe.docx"
+    document = Document()
+    document.add_heading("{{ titles.executive_summary }}", level=1)
+    document.add_paragraph("{{ report.document_information.incident_id }}")
+    document.save(template)
+    args = [
+        "report",
+        "INC-TEST-1",
+        "--format",
+        "docx",
+        "--language",
+        "en",
+        "--template",
+        str(template),
+    ]
+
+    result = runner.invoke(app, [*args, "--output", str(output)])
+    assert result.exit_code == 0 and not result.stdout
+    rendered = Document(BytesIO(output.read_bytes()))
+    assert [paragraph.text for paragraph in rendered.paragraphs] == [
+        "Executive Summary",
+        "INC-TEST-1",
+    ]
+
+    before = output.read_bytes()
+    template.write_bytes(b"Plantilla invalida")
+    failed = runner.invoke(app, [*args, "--output", str(output)])
+    assert failed.exit_code == 2
+    assert output.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("format_name", "error"),
+    [("json", "--template requiere --format docx"), ("docx", "La salida debe ser distinta")],
+)
+def test_report_checks_template_options_before_opening_workspace(tmp_path, format_name, error):
+    template = tmp_path / "institucional.docx"
+    result = runner.invoke(
+        app,
+        [
+            "report",
+            "INC-TEST-1",
+            "--format",
+            format_name,
+            "--template",
+            str(template),
+            "--output",
+            str(template),
+        ],
+    )
+    assert result.exit_code == 2
+    assert error in result.stderr

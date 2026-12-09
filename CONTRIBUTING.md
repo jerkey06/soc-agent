@@ -157,6 +157,38 @@ Los textos de los originales y los hallazgos conservan su idioma. Los
 caracteres que la fuente no admite se muestran como `[U+XXXX]`.
 [Documentación de ReportLab](https://docs.reportlab.com/reportlab/userguide/ch5_platypus/)
 
+Para exportar a Word puedes usar la plantilla bilingüe de SOC Agent o proporcionar
+una plantilla institucional. La plantilla integrada incluye las quince secciones
+y el índice de evidencias.
+
+```bash
+soc report INC-00142 --format docx --language es --output incidente.docx
+soc report INC-00142 --format docx --language en --template institucional.docx --output incident.docx
+```
+
+Escribe los marcadores como texto en Word. `{{ titles.executive_summary }}`
+inserta el título en el idioma solicitado y
+`{{ report.document_information.incident_id }}` inserta el ID del caso.
+`labels` contiene los rótulos de campos y `report` expone la estructura
+del JSON del informe. El índice de evidencias de Word conserva IDs, hashes
+y referencias. El JSON completo incluye además los argumentos de consultas,
+el contenido estructurado de resultados y los IDs de caso por registro.
+
+Ejemplo de tres párrafos consecutivos para enumerar los activos.
+
+```jinja
+{%p for item in report.affected_assets %}
+{{ loop.index }}. {{ item.identifier }}
+{%p endfor %}
+```
+
+La importación admite sustituciones de texto, condicionales, bucles sencillos,
+los filtros `default` y `length`, los estilos de Word y las imágenes
+locales habituales. Las variables desconocidas provocan un error.
+El límite de entrada es de 8 MiB. Se rechazan las relaciones externas,
+el contenido activo y los campos de Word ajenos a la numeración.
+[Documentación de docxtpl](https://docxtpl.readthedocs.io/en/stable/)
+
 `alert.json` admite esta estructura. Usa marcas ISO 8601 con zona horaria
 y una ventana con inicio inclusivo y fin exclusivo.
 

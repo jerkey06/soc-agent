@@ -519,7 +519,7 @@ def investigate(
 def report(
     case_id: Annotated[str, typer.Argument(help="ID del caso")],
     report_format: Annotated[
-        Literal["json", "pdf"], typer.Option("--format", help="Formato del informe")
+        Literal["json", "pdf", "docx"], typer.Option("--format", help="Formato del informe")
     ] = "json",
     language: Annotated[
         Literal["es", "en"], typer.Option("--language", help="Idioma del informe")
@@ -527,18 +527,31 @@ def report(
     output: Annotated[
         Path | None, typer.Option("--output", "-o", help="Ruta de salida", dir_okay=False)
     ] = None,
+    template: Annotated[
+        Path | None, typer.Option("--template", help="Plantilla institucional DOCX", dir_okay=False)
+    ] = None,
 ) -> None:
     """Valida y exporta el borrador del informe."""
     try:
+        if template is not None:
+            if report_format != "docx":
+                raise ValueError("--template requiere --format docx")
+            if (
+                output is not None
+                and output.expanduser().resolve() == template.expanduser().resolve()
+            ):
+                raise ValueError("La salida debe ser distinta de la plantilla DOCX")
         ws = workspace.Workspace.from_env()
         try:
             with ws.transaction() as conn:
-                export = (
-                    reports.export_incident_report_pdf
-                    if report_format == "pdf"
-                    else reports.export_incident_report_json
-                )
-                data = export(conn, case_id, language=language)
+                if report_format == "docx":
+                    data = reports.export_incident_report_docx(
+                        conn, case_id, language=language, template=template
+                    )
+                elif report_format == "pdf":
+                    data = reports.export_incident_report_pdf(conn, case_id, language=language)
+                else:
+                    data = reports.export_incident_report_json(conn, case_id, language=language)
         finally:
             ws.close()
         if output is not None:

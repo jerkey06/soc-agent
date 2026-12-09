@@ -1,0 +1,131 @@
+"""Verifica la salida de Word y los límites de las plantillas importadas."""
+
+from io import BytesIO
+
+import pytest
+from docx import Document
+from docx.opc.constants import RELATIONSHIP_TYPE
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from report_samples import SUSPICIOUS_TEXT, sample_report
+
+from soc_agent.reporting.docx import render_docx
+
+
+@pytest.mark.parametrize(
+    ("language", "title", "first", "last", "zone", "cursor"),
+    [
+        (
+            "es",
+            "Informe de investigación de incidentes",
+            "Información del documento",
+            "Conclusión",
+            "Zona explícita",
+            "Cursor para continuar la línea de tiempo",
+        ),
+        (
+            "en",
+            "Incident Investigation Report",
+            "Document Information",
+            "Conclusion",
+            "Explicit zone",
+            "Timeline continuation cursor",
+        ),
+    ],
+)
+def test_docx_preserves_sections_timeline_and_evidence(language, title, first, last, zone, cursor):
+    doc = Document(BytesIO(render_docx(sample_report(language))))
+    sections = [
+        paragraph.text for paragraph in doc.paragraphs if paragraph.style.name == "Heading 1"
+    ]
+    text = "\n".join(paragraph.text for paragraph in doc.paragraphs)
+
+    assert len(sections) == len(set(sections)) == 15
+    assert sections[0] == first and sections[-1] == last
+    assert doc.core_properties.title == title
+    assert doc.core_properties.language == language
+    for value in (
+        SUSPICIOUS_TEXT,
+        "María García",
+        "192.0.2.7",
+        "08/Dec/2026",
+        zone,
+        cursor,
+        "line:1",
+        "ART-EXAMPLE",
+        "EV-EXAMPLE",
+        "b" * 64,
+    ):
+        assert value in text
+    assert "DETALLE-EXCLUSIVO-JSON" not in text
+
+
+def test_imported_template_preserves_style_and_escapes_data(tmp_path):
+    path = tmp_path / "institucional.docx"
+    document = Document()
+    document.sections[0].header.paragraphs[0].text = "{{ report.document_information.incident_id }}"
+    field = OxmlElement("w:fldSimple")
+    field.set(qn("w:instr"), r"PAGE \* MERGEFORMAT")
+    document.sections[0].footer.paragraphs[0]._p.append(field)
+    document.add_heading("{{ titles.executive_summary }}", level=1)
+    paragraph = document.add_paragraph()
+    paragraph.add_run("{{ report.executive_summary.what_happened }}").italic = True
+    document.add_paragraph("{%p for evidence in report.evidence.results %}")
+    document.add_paragraph("{{ loop.index }}. {{ evidence.id }} {{ evidence.sha256 }}")
+    document.add_paragraph("{%p endfor %}")
+    document.save(path)
+    original = path.read_bytes()
+
+    rendered = Document(BytesIO(render_docx(sample_report("en"), path)))
+    assert rendered.sections[0].header.paragraphs[0].text == "INC-SYNTHETIC"
+    assert rendered.paragraphs[0].text == "Executive Summary"
+    assert rendered.paragraphs[0].style.name == "Heading 1"
+    assert rendered.paragraphs[1].text == SUSPICIOUS_TEXT
+    assert rendered.paragraphs[1].runs[0].italic is True
+    assert not rendered.paragraphs[1].hyperlinks
+    assert rendered.paragraphs[2].text == f"1. EV-EXAMPLE {'b' * 64}"
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("expression", "error"),
+    [
+        ("{{ report.document_information.missing_field }}", "variables inválidos"),
+        ("{{ report.language.__class__ }}", "operación Jinja no admitida"),
+        ("{% autoescape false %}ejemplo{% endautoescape %}", "operación Jinja no admitida"),
+    ],
+)
+def test_template_rejects_unsupported_expressions(tmp_path, expression, error):
+    path = tmp_path / "institucional.docx"
+    document = Document()
+    document.add_paragraph(expression)
+    document.save(path)
+    with pytest.raises(ValueError, match=error):
+        render_docx(sample_report("es"), path)
+
+
+def test_template_rejects_external_relationship(tmp_path):
+    path = tmp_path / "institucional.docx"
+    document = Document()
+    document.part.relate_to("https://example.org/", RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+    document.save(path)
+    with pytest.raises(ValueError, match="relaciones no admitidas"):
+        render_docx(sample_report("es"), path)
+
+
+def test_template_rejects_nonpagination_field(tmp_path):
+    path = tmp_path / "institucional.docx"
+    document = Document()
+    field = OxmlElement("w:fldSimple")
+    field.set(qn("w:instr"), "DATE")
+    document.add_paragraph()._p.append(field)
+    document.save(path)
+    with pytest.raises(ValueError, match="número de página"):
+        render_docx(sample_report("es"), path)
+
+
+def test_invalid_template_package_fails(tmp_path):
+    path = tmp_path / "institucional.docx"
+    path.write_text("Esto es un archivo de texto.", encoding="utf-8")
+    with pytest.raises(ValueError, match="estructura de la plantilla"):
+        render_docx(sample_report("es"), path)
