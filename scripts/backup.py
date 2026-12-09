@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
-from vigil_investigate.settings import get_env
+from vigil_investigate.settings import get_env, legacy_name
 
 _CHUNK = 1024 * 1024
 _DUMP = "database.dump"
@@ -73,6 +73,7 @@ def _pg(program: str, options: dict, args: list[str], data: BinaryIO) -> None:
     public_options = {key: value for key, value in options.items() if key != "password"}
     env = os.environ.copy()
     env.pop("VIGIL_DATABASE_URL", None)
+    env.pop(legacy_name("VIGIL_DATABASE_URL"), None)
     if "password" in options:
         env["PGPASSWORD"] = options["password"]
     io = {"stdout": data} if program == "pg_dump" else {"stdin": data}

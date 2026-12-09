@@ -37,6 +37,23 @@ jobs:
       - name: Reglas de dependencias entre paquetes
         run: lint-imports
       - run: pytest
+      - name: Restauración de un respaldo anterior a VIGIL
+        env:
+          BACKUP_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$BACKUP_TEST_CONTAINER" createdb -U vigil_test soc_backup_source
+          docker exec "$BACKUP_TEST_CONTAINER" createdb -U vigil_test vigil_backup_target
+          clients="$(mktemp -d)"
+          cat > "$clients/pg_dump" <<'SH'
+          #!/bin/sh
+          exec docker exec -i -e PGPASSWORD "$BACKUP_TEST_CONTAINER" "${0##*/}" "$@"
+          SH
+          chmod +x "$clients/pg_dump"
+          ln -s pg_dump "$clients/pg_restore"
+          PATH="$clients:$PATH" \
+            VIGIL_BACKUP_TEST_URL="${VIGIL_DATABASE_URL%/*}/soc_backup_source" \
+            VIGIL_RESTORE_TEST_URL="${VIGIL_DATABASE_URL%/*}/vigil_backup_target" \
+            pytest tests/test_backup.py -k round_trip_isolated
 
   licenses:
     name: Licencias de dependencias

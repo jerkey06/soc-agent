@@ -21,6 +21,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from vigil_investigate.settings import get_env
 
 ALGORITHM = "ed25519"
+_SIGNATURE_DOMAIN = "vigil/v2"
+_LEGACY_DOMAIN = "soc-agent/v1"
 _PEM = serialization.Encoding.PEM
 _RAW = serialization.Encoding.Raw
 
@@ -94,10 +96,9 @@ def public_key_from_env() -> Ed25519PublicKey | None:
     return None
 
 
-def _message(case_id: str, seq: int, entry_hash: str) -> bytes:
+def _message(domain: str, case_id: str, seq: int, entry_hash: str) -> bytes:
     # Con el caso y la posición: una firma no sirve para otra entrada ni para otro caso.
-    # Identificador del protocolo firmado, conservado para verificar los informes previos.
-    return f"soc-agent/v1:{case_id}:{seq}:{entry_hash}".encode()
+    return f"{domain}:{case_id}:{seq}:{entry_hash}".encode()
 
 
 def sign(key: Ed25519PrivateKey, case_id: str, seq: int, entry_hash: str) -> dict[str, Any]:
@@ -107,7 +108,10 @@ def sign(key: Ed25519PrivateKey, case_id: str, seq: int, entry_hash: str) -> dic
         "key_fingerprint": fingerprint(key.public_key()),
         "signed_seq": seq,
         "signed_hash": entry_hash,
-        "signature": base64.b64encode(key.sign(_message(case_id, seq, entry_hash))).decode(),
+        "signature_domain": _SIGNATURE_DOMAIN,
+        "signature": base64.b64encode(
+            key.sign(_message(_SIGNATURE_DOMAIN, case_id, seq, entry_hash))
+        ).decode(),
     }
 
 
@@ -117,9 +121,13 @@ def check(public: Ed25519PublicKey, case_id: str, content: dict[str, Any]) -> st
         return f"algoritmo no soportado: {content.get('algorithm')}"
     if content.get("key_fingerprint") != fingerprint(public):
         return f"firmada con otra clave ({content.get('key_fingerprint')})"
+    # Las entradas que preceden al cambio de nombre no guardaban el dominio.
+    domain = content.get("signature_domain", _LEGACY_DOMAIN)
+    if domain not in (_SIGNATURE_DOMAIN, _LEGACY_DOMAIN):
+        return "dominio de firma no soportado"
     try:
         signature = base64.b64decode(content["signature"], validate=True)
-        message = _message(case_id, int(content["signed_seq"]), str(content["signed_hash"]))
+        message = _message(domain, case_id, int(content["signed_seq"]), str(content["signed_hash"]))
         public.verify(signature, message)
     except (InvalidSignature, KeyError, TypeError, ValueError, binascii.Error):
         return "la firma no es válida"

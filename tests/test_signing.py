@@ -1,5 +1,6 @@
 """Versión final inmutable y firma Ed25519 del caso aprobado (H5-06)."""
 
+import base64
 import json
 from contextlib import contextmanager
 
@@ -45,8 +46,13 @@ def test_sign_and_check(tmp_path):
     signing.generate(tmp_path / "a.pem")
     signing.generate(tmp_path / "b.pem")
     a, b = signing.load_private(tmp_path / "a.pem"), signing.load_private(tmp_path / "b.pem")
-    content = signing.sign(a, "INC-00001", 7, "ab" * 32)
-    assert signing.check(a.public_key(), "INC-00001", content) is None
+    case_id, entry_hash = "INC-00001", "ab" * 32
+    content = signing.sign(a, case_id, 7, entry_hash)
+    assert content["signature_domain"] == "vigil/v2"
+    a.public_key().verify(
+        base64.b64decode(content["signature"]), f"vigil/v2:{case_id}:7:{entry_hash}".encode()
+    )
+    assert signing.check(a.public_key(), case_id, content) is None
     assert "otra clave" in signing.check(b.public_key(), "INC-00001", content)
     # La firma no vale para otro caso, otra posición u otro hash.
     for change in ({"signed_seq": 8}, {"signed_hash": "cd" * 32}, {"signature": "!!"}):
@@ -54,6 +60,31 @@ def test_sign_and_check(tmp_path):
             "la firma no es válida"
         )
     assert signing.check(a.public_key(), "INC-00002", content) == "la firma no es válida"
+
+
+def test_historical_signature_still_verifies(tmp_path):
+    path = tmp_path / "historical.pem"
+    fingerprint = signing.generate(path)
+    key = signing.load_private(path)
+    case_id, entry_hash = "INC-00421", "12" * 32
+    payload = f"soc-agent/v1:{case_id}:8:{entry_hash}".encode()
+    historical = {
+        "algorithm": "ed25519",
+        "key_fingerprint": fingerprint,
+        "signed_seq": 8,
+        "signed_hash": entry_hash,
+        "signature": base64.b64encode(key.sign(payload)).decode(),
+    }
+    assert signing.check(key.public_key(), case_id, historical) is None
+    assert (
+        signing.check(key.public_key(), case_id, historical | {"signature_domain": "vigil/v2"})
+        == "la firma no es válida"
+    )
+    for domain in ("unknown", None):
+        assert (
+            signing.check(key.public_key(), case_id, historical | {"signature_domain": domain})
+            == "dominio de firma no soportado"
+        )
 
 
 def test_keys_come_from_the_environment(tmp_path, monkeypatch):
