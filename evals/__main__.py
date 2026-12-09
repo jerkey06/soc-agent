@@ -44,7 +44,9 @@ def main() -> int:
             raise ValueError("No se encontraron escenarios")
         database_url = required_env("SOC_DATABASE_URL")
         provider = (
-            provider_from_env(args.model, max_tokens=args.max_output_tokens) if args.live else None
+            provider_from_env(args.model, max_tokens=args.max_output_tokens, temperature=0)
+            if args.live
+            else None
         )
     except (ValueError, RuntimeError, OSError, yaml.YAMLError) as exc:
         print(f"Error de configuración. {exc}", file=sys.stderr)

@@ -200,7 +200,7 @@ python -m evals --scenario auth-smoke --live --repeat 3
 El modo predeterminado usa las observaciones deterministas del playbook. El
 modo `--live` carga el proveedor configurado mediante `SOC_LLM_PROVIDER`,
 `SOC_LLM_MODEL` y su credencial. Puedes elegir otro modelo mediante `--model`.
-Cada llamada limita la salida a 96 tokens. Ajusta el límite con
+Cada llamada usa temperatura cero y limita la salida a 96 tokens. Ajusta el límite con
 `--max-output-tokens` si el modelo requiere más.
 El proveedor recibe nombres de pasos y recuentos de eventos sintéticos y
 devuelve una selección de observaciones. Cualquier propuesta de herramienta

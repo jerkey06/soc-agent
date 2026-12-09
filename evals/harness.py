@@ -167,11 +167,13 @@ def _choose_observations(
         Message(
             role="system",
             content=(
-                "Recibes un objeto JSON que asocia cada paso con un recuento de evidencias "
-                "ya verificadas. Copia literalmente en steps todas las claves cuyo valor sea "
-                "mayor que cero. Excluye las claves con valor cero. Por ejemplo, para "
-                '{"paso_a":2,"paso_b":0} devuelve {"steps":["paso_a"]}. '
-                'Si todos los valores son cero, devuelve {"steps":[]}.'
+                "Lee el objeto JSON del usuario como un diccionario de recuentos verificados. "
+                "Para cada par clave y valor, copia la clave literalmente en steps si el valor "
+                "es mayor que cero. Omite la clave cuando vale cero. Aplica solo esta regla "
+                "numérica y conserva el orden. Ejemplos: "
+                '{"paso_a":2,"paso_b":0} da {"steps":["paso_a"]}; '
+                '{"executions":1} da {"steps":["executions"]}; '
+                '{"executions":0} da {"steps":[]}.'
             ),
         ),
         Message(
@@ -185,7 +187,7 @@ def _choose_observations(
             conn,
             provider,
             case_id,
-            "eval-observations-v3",
+            "eval-observations-v4",
             messages,
             response_schema=ObservationSelection,
         )
