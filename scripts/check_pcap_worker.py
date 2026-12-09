@@ -53,8 +53,18 @@ def udp(src: str, dst: str, src_port: int, dst_port: int, payload: bytes) -> byt
     return ipv4(src, dst, 17, header + payload)
 
 
-def tcp(src: str, dst: str, src_port: int, dst_port: int, payload: bytes) -> bytes:
-    header = struct.pack("!HHIIHHHH", src_port, dst_port, 1, 1, 0x5018, 4096, 0, 0)
+def tcp(
+    src: str,
+    dst: str,
+    src_port: int,
+    dst_port: int,
+    payload: bytes,
+    *,
+    flags: int = 0x18,
+    sequence: int = 1,
+) -> bytes:
+    ack = 1 if flags & 0x10 else 0
+    header = struct.pack("!HHIIHHHH", src_port, dst_port, sequence, ack, 0x5000 | flags, 4096, 0, 0)
     return ipv4(src, dst, 6, header + payload)
 
 
@@ -94,7 +104,8 @@ def pcapng(frames: list[bytes]) -> bytes:
     for packet, frame in enumerate(frames, 1):
         padded = frame + bytes((-len(frame)) % 4)
         size = 32 + len(padded)
-        output += struct.pack("<IIIIIII", 6, size, 0, 0, packet, len(frame), len(frame))
+        high, low = divmod(packet * 1_000_000, 2**32)
+        output += struct.pack("<IIIIIII", 6, size, 0, high, low, len(frame), len(frame))
         output += padded + struct.pack("<I", size)
     return bytes(output)
 
@@ -116,9 +127,39 @@ def capture_frames() -> list[bytes]:
     ]
 
 
+def heuristic_frames() -> list[bytes]:
+    local = "10.0.0.10"
+    frames = [tcp(local, _SERVER, 45100 + i, 4443, b"", flags=2) for i in range(5)]
+    label = b"abcdefghijklmnopqrstuvwxyz0123456789"
+    question = bytes([len(label)]) + label + b"\x07example\x00" + struct.pack("!HH", 1, 1)
+    query = struct.pack("!6H", 2, 0x0100, 1, 0, 0, 0) + question
+    frames.append(udp(local, _SERVER, 45000, 53, query))
+    payload = bytes(60_000)
+    frames.extend(
+        tcp(local, "203.0.113.20", 45200, 42451, payload, sequence=i * len(payload) + 1)
+        for i in range(175)
+    )
+    return frames
+
+
+def check_heuristics(analysis: CaptureAnalysis, frames: list[bytes]) -> None:
+    assert not analysis.limited
+    assert analysis.encrypted_payload_inspected is False
+    findings = {finding.kind: finding for finding in analysis.findings}
+    assert set(findings) == {"beaconing", "anomalous_dns", "unusual_port", "outbound_volume"}
+    beacon = findings["beaconing"]
+    assert beacon.packets == [1, 2, 3, 4, 5] and beacon.period_ms == 1000
+    assert findings["unusual_port"].destination_port == 4443
+    assert findings["anomalous_dns"].packets == [6]
+    volume = findings["outbound_volume"]
+    assert volume.bytes_out == sum(map(len, frames[6:]))
+    assert volume.packets == [7, len(frames)]
+
+
 def check_fields(analysis: CaptureAnalysis) -> None:
     assert not analysis.limited
     assert not analysis.encrypted_payload_inspected
+    assert analysis.findings == []
     assert len(analysis.conversations) == 3
     udp_flow = next(item for item in analysis.conversations if item.transport == "udp")
     assert (udp_flow.a.port, udp_flow.b.port) == (45000, 53)
@@ -160,6 +201,14 @@ def main() -> None:
         if expected.status == CaptureStatus.OK:
             assert result.analysis is not None
             check_fields(result.analysis)
+
+    frames = heuristic_frames()
+    expected = CaptureResult(CaptureStatus.OK, len(frames))
+    for label, encode in (("Heurísticas PCAP", pcap), ("Heurísticas PCAPNG", pcapng)):
+        job = queue.submit(io.BytesIO(encode(frames)))
+        result = check_result(queue, job, label, expected)
+        assert result.analysis is not None
+        check_heuristics(result.analysis, frames)
 
     # Publica un archivo disperso para probar el límite real del worker sin copiar 500 MB.
     with TemporaryDirectory(dir=queue.inbox) as stage:
