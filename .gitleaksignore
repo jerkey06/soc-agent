@@ -12,3 +12,7 @@ c0fdcbea5560fe725e88679a00c28f4954cb5969:tests/test_llm.py:generic-api-key:27
 
 # H5-06: «key: Ed25519PrivateKey» es una anotación de tipo; el parámetro se renombró.
 bc8ce84e2c06b124e01cdd5b9ab2636dbd23a047:soc_agent/core/review.py:generic-api-key:151
+
+# H6-08: contraseña inventada para un rol de la base de pruebas; desde el commit siguiente va
+# en una variable y no tiene forma de clave.
+6cda0fb8244a4992a572934b8ea7a009128d755c:tests/test_database.py:generic-api-key:115

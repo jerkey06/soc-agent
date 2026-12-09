@@ -48,6 +48,7 @@ CHOICES = {
 # Secretos: solo por entorno, .env o `vigil secret set` (llavero del sistema, ver keychain).
 SECRETS = (
     "VIGIL_DATABASE_URL",
+    "VIGIL_DATABASE_OWNER_URL",  # base gestionada por vigil init (migraciones)
     "VIGIL_API_TOKEN",
     "OPENROUTER_API_KEY",
     "VIGIL_LOCAL_LLM_API_KEY",
@@ -72,6 +73,18 @@ def config_path(environ: MutableMapping[str, str] = os.environ) -> Path:
     else:
         base = Path(environ.get("XDG_CONFIG_HOME") or home / ".config")
     return base / SLUG / "config.toml"
+
+
+def data_dir(environ: MutableMapping[str, str] = os.environ) -> Path:
+    """Carpeta de datos del usuario (por omisión, el almacén de originales va dentro)."""
+    home = Path.home()
+    if sys.platform == "win32":
+        base = Path(environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = home / "Library" / "Application Support"
+    else:
+        base = Path(environ.get("XDG_DATA_HOME") or home / ".local" / "share")
+    return base / SLUG
 
 
 def legacy_config_path(environ: MutableMapping[str, str]) -> Path | None:
