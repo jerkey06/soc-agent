@@ -107,8 +107,9 @@ cambios efectuados durante el ensayo.
 
 ## 2. Configuración
 
-Todo se configura con variables de entorno o, salvo los secretos, con el [archivo de
-configuración](#archivo-de-configuración). Solo son obligatorias las dos primeras.
+Lo más rápido es el [asistente `vigil init`](#asistente-vigil-init), que pregunta lo necesario
+y lo guarda. Por debajo, todo se configura con variables de entorno o, salvo los secretos, con el
+[archivo de configuración](#archivo-de-configuración). Solo son obligatorias las dos primeras.
 
 | Variable | Para qué |
 | --- | --- |
@@ -126,8 +127,39 @@ configuración](#archivo-de-configuración). Solo son obligatorias las dos prime
 | `VIGIL_SIGNING_PUBLIC_KEY` | Clave pública para verificar sin la privada |
 | `VIGIL_API_TOKEN` | Token de la API local (§8) |
 | `VIGIL_LOG_LEVEL`, `VIGIL_LOG_FILE` | Logs estructurados (WARNING y stderr por omisión) |
+| `VIGIL_LANGUAGE` | Idioma: `es` (por omisión) o `en`; la interfaz lo seguirá con H6-10 |
+| `VIGIL_THEME` | Apariencia: `auto`, `dark`, `light` o `plain` (sin color); se aplica con H6-20 |
 
 Las claves de API nunca se guardan en la base ni aparecen en los logs.
+
+### Asistente `vigil init`
+
+```bash
+vigil init
+```
+
+Pregunta, en este orden: idioma, apariencia, proveedor del modelo, clave de OpenRouter (o la URL
+del servidor local), modelo, política de datos, nombre del analista, dominios internos,
+proveedores de inteligencia con sus claves y límites por investigación. Enter acepta el valor
+entre corchetes, que es el que ya tienes configurado; por eso volver a ejecutarlo sirve para
+cambiar algo.
+
+Cada clave se prueba al momento contra su servicio y, si la rechaza, se vuelve a pedir. El
+modelo se busca en la lista de OpenRouter o del servidor local y, si no está, se sugieren los
+nombres parecidos. Sin red, el asistente avisa y guarda igual; `--no-check` se salta todas las
+comprobaciones. La prueba de VirusTotal gasta una consulta de su cuota.
+
+Los ajustes van al [archivo de configuración](#archivo-de-configuración), que se reescribe sin
+sus comentarios, y las claves al [llavero del sistema](#secretos-en-el-llavero-del-sistema).
+
+Lo que viene como opción no se pregunta. Para scripts o equipos, `--yes` no pregunta nada:
+escribe solo las opciones y lo que traiga `--from-file`, un `config.toml` de partida con el
+mismo formato. Con `--yes` no se piden claves; guárdalas con `vigil secret set`.
+
+```bash
+vigil init --yes --from-file equipo.toml --analyst ana --language en
+vigil init --provider local --model llama3.1:8b --data-policy local
+```
 
 ### Archivo de configuración
 
@@ -145,6 +177,7 @@ archivo; una vacía cuenta como no definida. Así, el `.env` de Docker Compose s
 
 ```toml
 [general]
+language = "es"
 analyst = "ana"
 artifact_dir = "~/vigil/artefactos"
 data_policy = "local"
@@ -153,7 +186,7 @@ internal_domains = ["acme.local", "corp.acme.com"]
 [llm]
 provider = "openrouter"
 model = "openai/gpt-4o-mini"
-# local_url = "http://127.0.0.1:11434/v1"
+# local_url = "http://127.0.0.1:11434/v1/chat/completions"
 
 [intel]
 providers = ["otx"]
@@ -169,9 +202,13 @@ max_tokens = 200000
 [logs]
 level = "WARNING"
 # file = "~/vigil/vigil.log"
+
+[ui]
+theme = "auto"
 ```
 
-Una clave desconocida o con un tipo erróneo detiene `vigil` con el motivo. Los secretos
+Una clave desconocida, con un tipo erróneo o con un valor fuera de los admitidos detiene
+`vigil` con el motivo. Los secretos
 (`VIGIL_DATABASE_URL`, `VIGIL_API_TOKEN`, `OPENROUTER_API_KEY`, `VIGIL_LOCAL_LLM_API_KEY`,
 `OTX_API_KEY`, `VIRUSTOTAL_API_KEY`) no se aceptan en el archivo: van en el llavero o en el
 entorno.

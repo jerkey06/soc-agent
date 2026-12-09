@@ -5,16 +5,19 @@ solo rellena las variables que faltan, así que el resto del código sigue leyen
 el `.env` de Docker Compose funciona igual que antes. Los secretos nunca van en el archivo.
 """
 
+import json
 import os
 import sys
 import tomllib
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
+from vigil_investigate.domain.models import DataPolicy
 from vigil_investigate.settings import LEGACY_SLUG, SLUG, get_env
 
 # Clave del archivo (sección.clave) → variable de entorno que rellena.
 KEYS = {
+    "general.language": "VIGIL_LANGUAGE",
     "general.analyst": "VIGIL_ANALYST",
     "general.artifact_dir": "VIGIL_ARTIFACT_DIR",
     "general.data_policy": "VIGIL_DATA_POLICY",
@@ -29,11 +32,19 @@ KEYS = {
     "signing.public_key": "VIGIL_SIGNING_PUBLIC_KEY",
     "logs.level": "VIGIL_LOG_LEVEL",
     "logs.file": "VIGIL_LOG_FILE",
+    "ui.theme": "VIGIL_THEME",
 }
 _LISTS = {"general.internal_domains", "intel.providers"}
 _INTS = {"limits.max_tool_calls", "limits.max_tokens"}
 # En TOML no hay shell que expanda "~".
 _PATHS = {"general.artifact_dir", "signing.key", "signing.public_key", "logs.file"}
+CHOICES = {
+    "general.language": ("es", "en"),
+    "general.data_policy": tuple(p.value for p in DataPolicy),
+    "llm.provider": ("openrouter", "local"),
+    "intel.providers": ("otx", "virustotal"),
+    "ui.theme": ("auto", "dark", "light", "plain"),
+}
 # Secretos: solo por entorno, .env o `vigil secret set` (llavero del sistema, ver keychain).
 SECRETS = (
     "VIGIL_DATABASE_URL",
@@ -77,24 +88,28 @@ def _flatten(data: dict, path: Path) -> dict[str, object]:
 
 def _as_env(key: str, value: object, path: Path) -> str:
     if key in _LISTS and isinstance(value, list) and all(isinstance(v, str) for v in value):
+        if key in CHOICES and (bad := [v for v in value if v.lower() not in CHOICES[key]]):
+            raise ValueError(f"{path}: {key} solo admite {', '.join(CHOICES[key])}, no {bad!r}")
         return ",".join(value)
     # bool es subclase de int: se descarta antes.
     if key in _INTS and isinstance(value, int) and not isinstance(value, bool):
         return str(value)
+    if isinstance(value, str) and key in CHOICES and value not in CHOICES[key]:
+        raise ValueError(f"{path}: {key} debe ser uno de {', '.join(CHOICES[key])}, no {value!r}")
     if isinstance(value, str) and key not in _INTS:
         return os.path.expanduser(value) if key in _PATHS else value
     expected = "un entero" if key in _INTS else "una lista de textos" if key in _LISTS else "texto"
     raise ValueError(f"{path}: {key} debe ser {expected}, no {value!r}")
 
 
-def parse(path: Path) -> dict[str, str]:
-    """Lee y valida el archivo; devuelve variable de entorno → valor."""
+def read(path: Path) -> dict[str, object]:
+    """Lee y valida el archivo; devuelve sección.clave → valor tal como está en el TOML."""
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"{path}: TOML no válido: {e}") from None
-    env = {}
-    for key, value in _flatten(data, path).items():
+    flat = _flatten(data, path)
+    for key, value in flat.items():
         if key not in KEYS:
             if any(s in key.upper().replace(".", "_") for s in ("KEY", "TOKEN", "PASSWORD", "URL")):
                 hint = (
@@ -103,8 +118,47 @@ def parse(path: Path) -> dict[str, str]:
             else:
                 hint = f" Claves válidas: {', '.join(KEYS)}."
             raise ValueError(f"{path}: clave desconocida {key}.{hint}")
-        env[KEYS[key]] = _as_env(key, value, path)
-    return env
+        _as_env(key, value, path)
+    return flat
+
+
+def parse(path: Path) -> dict[str, str]:
+    """Lee y valida el archivo; devuelve variable de entorno → valor."""
+    return {KEYS[key]: _as_env(key, value, path) for key, value in read(path).items()}
+
+
+def _toml(value: object) -> str:
+    # Las cadenas JSON son cadenas básicas de TOML válidas (mismos escapes).
+    if isinstance(value, list):
+        return "[" + ", ".join(json.dumps(v, ensure_ascii=False) for v in value) + "]"
+    return str(value) if isinstance(value, int) else json.dumps(value, ensure_ascii=False)
+
+
+def save(values: Mapping[str, object], environ: MutableMapping[str, str] = os.environ) -> Path:
+    """Escribe las claves dadas (sección.clave) en el archivo y conserva las que ya tenía.
+
+    Si solo existe el archivo de la instalación anterior, se parte de él y se escribe el nuevo.
+    shortcut: se reescribe entero y se pierden los comentarios del usuario; si molesta,
+    editar el texto con tomlkit.
+    """
+    path = config_path(environ)
+    source = path if path.is_file() else legacy_config_path(environ)
+    data = read(source) if source is not None and source.is_file() else {}
+    data.update(values)
+    sections: dict[str, list[str]] = {}
+    for key in sorted(data, key=lambda k: list(KEYS).index(k) if k in KEYS else -1):
+        if key not in KEYS:
+            raise ValueError(f"clave desconocida {key}. Claves válidas: {', '.join(KEYS)}")
+        _as_env(key, data[key], path)
+        section, name = key.split(".", 1)
+        sections.setdefault(section, []).append(f"{name} = {_toml(data[key])}")
+    text = "\n\n".join(f"[{s}]\n" + "\n".join(lines) for s, lines in sections.items()) + "\n"
+    tomllib.loads(text)  # nunca dejar un archivo que luego no arranque
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+    return path
 
 
 def load(environ: MutableMapping[str, str] = os.environ) -> Path | None:
