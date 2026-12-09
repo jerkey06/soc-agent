@@ -8,6 +8,9 @@ Formatos de entrada, detectados por contenido:
 
 SystemTime está en UTC, así que la zona horaria es siempre explícita. Los registros válidos de
 otros EventID o proveedores se cuentan como omitidos, no como no reconocidos.
+
+Los parsers de Sysmon y PowerShell heredan de WindowsSecurityParser para reutilizar los
+lectores; solo cambian _event (y _finish para lo que queda pendiente al terminar).
 """
 
 import codecs
@@ -46,6 +49,8 @@ _ATTRS = {
     "FailureReason": "failure_reason",
 }
 _INTS = {"logon_type"}
+# _event lo devuelve para un registro válido que aún no da evento (parte de un bloque).
+PENDING: Any = object()
 _FRACTION = re.compile(r"(\.\d{6})\d+")  # SystemTime trae 7 decimales; datetime admite 6
 _XML_DECL = re.compile(r"^\s*<\?xml[^>]*\?>")
 
@@ -63,18 +68,19 @@ class Stats:
     skipped: int = 0  # registros válidos fuera de alcance (otro EventID o proveedor)
     unrecognized: int = 0
     formats: set[str] = field(default_factory=set)
+    parser: str = PARSER
+    scope: str = f"4624/4625 de {PROVIDER}"
 
     def limitations(self, artifact_id: str) -> list[str]:
         out = []
         if self.unrecognized:
             out.append(
                 f"{self.unrecognized} de {self.records} registros (o bloques EVTX) de {artifact_id} no se "
-                f"pudieron leer con {PARSER} y no se analizaron"
+                f"pudieron leer con {self.parser} y no se analizaron"
             )
         if self.skipped:
             out.append(
-                f"{self.skipped} registros de {artifact_id} no son 4624/4625 de {PROVIDER} "
-                "y no se analizaron"
+                f"{self.skipped} registros de {artifact_id} no son {self.scope} y no se analizaron"
             )
         return out
 
@@ -88,6 +94,7 @@ class _Record:
     computer: str | None
     data: dict[str, str]
     raw: str
+    user_sid: str | None = None  # System/Security/@UserID
 
 
 def _header_ok(header: FileHeader) -> bool:
@@ -126,11 +133,35 @@ class WindowsSecurityParser:
             except ValueError:  # hora ilegible u otro campo que no valida
                 self.stats.unrecognized += 1
                 continue
+            if e is PENDING:
+                continue
             if e is None:
                 self.stats.skipped += 1
                 continue
             self.stats.events += 1
             yield e
+        for e in self._finish():
+            self.stats.events += 1
+            yield e
+
+    def _finish(self) -> Iterator[Event]:
+        """Eventos pendientes al acabar el archivo (los bloques de PowerShell)."""
+        return iter(())
+
+    def _when(self, r: _Record) -> datetime:
+        if not r.system_time:
+            raise ValueError("sin SystemTime")
+        when = datetime.fromisoformat(_FRACTION.sub(r"\1", r.system_time.strip()))
+        if when.utcoffset() is None:
+            raise ValueError("SystemTime sin zona")
+        return when
+
+    def _ref(self, n: int, r: _Record) -> str:
+        ref = f"record:{r.record_id}" if r.record_id is not None else f"entry:{n}"
+        if ref in self._refs:  # el mismo registro dos veces en una exportación
+            ref = f"{ref}#{n}"
+        self._refs.add(ref)
+        return ref
 
     # --- Lectores: cada uno da _Record, o None por cada registro ilegible ---
 
@@ -202,11 +233,7 @@ class WindowsSecurityParser:
     def _event(self, n: int, r: _Record) -> Event | None:
         if r.event_id not in STATUS or (r.provider is not None and r.provider != PROVIDER):
             return None
-        if not r.system_time:
-            raise ValueError("sin SystemTime")
-        when = datetime.fromisoformat(_FRACTION.sub(r"\1", r.system_time.strip()))
-        if when.utcoffset() is None:
-            raise ValueError("SystemTime sin zona")
+        when = self._when(r)
 
         attributes: dict[str, Any] = {"event_id": r.event_id}
         if r.record_id is not None:
@@ -225,14 +252,10 @@ class WindowsSecurityParser:
             except ValueError:
                 attributes["ip_raw"] = ip[:255]
 
-        ref = f"record:{r.record_id}" if r.record_id is not None else f"entry:{n}"
-        if ref in self._refs:  # el mismo registro dos veces en una exportación
-            ref = f"{ref}#{n}"
-        self._refs.add(ref)
         return Event(
             investigation_id=self.options.investigation_id,
             artifact_id=self.options.artifact_id,
-            source_ref=ref,
+            source_ref=self._ref(n, r),
             time_utc=when,
             time_original=r.system_time,
             tz_source=TzSource.EXPLICIT,
@@ -285,6 +308,7 @@ def _from_element(elem: ET.Element, raw: str) -> _Record | None:
     fields = {_local(c.tag): c for c in system}
     provider = fields.get("Provider")
     time = fields.get("TimeCreated")
+    security = fields.get("Security")
     return _Record(
         provider=provider.get("Name") if provider is not None else None,
         event_id=_int(_text(fields.get("EventID"))),
@@ -293,6 +317,7 @@ def _from_element(elem: ET.Element, raw: str) -> _Record | None:
         computer=_text(fields.get("Computer")),
         data={d.get("Name", ""): d.text or "" for d in (data if data is not None else [])},
         raw=raw,
+        user_sid=security.get("UserID") if security is not None else None,
     )
 
 
@@ -316,4 +341,5 @@ def _from_json(obj: dict, raw: str) -> _Record:
         computer=plain(system.get("Computer")),
         data={k: "" if v is None else str(plain(v)) for k, v in data.items() if k != "#attributes"},
         raw=raw,
+        user_sid=(system.get("Security") or {}).get("#attributes", {}).get("UserID"),
     )

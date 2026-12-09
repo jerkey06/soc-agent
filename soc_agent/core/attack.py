@@ -310,10 +310,13 @@ def confirm_mapping(
 # Data components de ATT&CK que cubren los eventos de cada parser (los nombres son los del
 # catálogo, sin distinguir mayúsculas).
 # shortcut: tabla escrita a mano por parser; si una versión renombra un componente, se sugiere
-# de más (lo seguro). Revisarla al añadir un parser (Sysmon y PowerShell en H3-10).
+# de más (lo seguro). Revisarla al añadir un parser.
 PARSER_COMPONENTS = {
     "windows_security": frozenset({"logon session creation", "user account authentication"}),
     "linux_auth": frozenset({"logon session creation", "user account authentication"}),
+    # Sysmon 1 y 3; el 22 (consulta DNS) no tiene un componente equivalente claro.
+    "sysmon": frozenset({"process creation", "network connection creation"}),
+    "powershell": frozenset({"script execution", "command execution"}),
 }
 MAX_SOURCES = 10
 
