@@ -53,7 +53,7 @@ def test_missing_file_changes_nothing(tmp_path):
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        ('[llm]\napi_key = "sk-123"', "Los secretos van en variables de entorno"),
+        ('[llm]\napi_key = "sk-123"', "Los secretos van en soc secret set"),
         ('[general]\nanalist = "ana"', "clave desconocida general.analist"),
         ("[limits]\nmax_tokens = true", "limits.max_tokens debe ser un entero"),
         ('[limits]\nmax_tokens = "10"', "limits.max_tokens debe ser un entero"),

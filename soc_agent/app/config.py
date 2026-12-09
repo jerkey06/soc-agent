@@ -32,7 +32,7 @@ _LISTS = {"general.internal_domains", "intel.providers"}
 _INTS = {"limits.max_tool_calls", "limits.max_tokens"}
 # En TOML no hay shell que expanda "~".
 _PATHS = {"general.artifact_dir", "signing.key", "signing.public_key", "logs.file"}
-# Secretos: solo por entorno o .env (y en H6-04, el llavero del sistema).
+# Secretos: solo por entorno, .env o `soc secret set` (llavero del sistema, ver keychain).
 SECRETS = (
     "SOC_DATABASE_URL",
     "SOC_API_TOKEN",
@@ -89,7 +89,7 @@ def parse(path: Path) -> dict[str, str]:
     for key, value in _flatten(data, path).items():
         if key not in KEYS:
             if any(s in key.upper().replace(".", "_") for s in ("KEY", "TOKEN", "PASSWORD", "URL")):
-                hint = f" Los secretos van en variables de entorno: {', '.join(SECRETS)}."
+                hint = f" Los secretos van en soc secret set o en el entorno: {', '.join(SECRETS)}."
             else:
                 hint = f" Claves válidas: {', '.join(KEYS)}."
             raise ValueError(f"{path}: clave desconocida {key}.{hint}")

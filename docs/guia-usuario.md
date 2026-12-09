@@ -108,8 +108,28 @@ level = "WARNING"
 
 Una clave desconocida o con un tipo erróneo detiene `soc` con el motivo. Los secretos
 (`SOC_DATABASE_URL`, `SOC_API_TOKEN`, `OPENROUTER_API_KEY`, `SOC_LOCAL_LLM_API_KEY`,
-`OTX_API_KEY`, `VIRUSTOTAL_API_KEY`) no se aceptan en el archivo: siguen en el entorno o en
-`.env`.
+`OTX_API_KEY`, `VIRUSTOTAL_API_KEY`) no se aceptan en el archivo: van en el llavero o en el
+entorno.
+
+### Secretos en el llavero del sistema
+
+```bash
+soc secret set OPENROUTER_API_KEY     # pide el valor sin mostrarlo
+echo "$CLAVE" | soc secret set OTX_API_KEY   # o lo lee de stdin, para scripts
+soc secret list                       # de dónde sale cada secreto, nunca su valor
+soc secret delete OTX_API_KEY
+```
+
+`soc secret set` guarda el valor en el llavero del sistema (Administrador de credenciales en
+Windows, Llavero en macOS, Secret Service en Linux). Donde no hay llavero, como en un servidor
+sin sesión gráfica o en un contenedor, lo guarda en `secrets.toml`, junto a `config.toml`, con
+permisos `600`. Si ese archivo es legible por otros usuarios, `soc` se niega a usarlo. En
+Windows no se revisan sus permisos: la carpeta de `%APPDATA%` ya es solo del usuario.
+
+El valor nunca se pasa como argumento, para que no quede en el historial de la terminal. Al
+arrancar, `soc` rellena los secretos que faltan en el entorno con el llavero y luego con el
+archivo; una variable de entorno con valor, como las del `.env` de Docker Compose, siempre gana.
+Los valores cargados se ocultan en los logs igual que los del entorno.
 
 **Privacidad.** Con `local`, ningún dato del caso sale de la máquina. `remote_pseudonymized`
 sustituye usuarios, equipos, correos, IP y dominios internos por seudónimos antes de enviar
