@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy.engine import Connection
 
-from soc_agent.domain.intel import IntelVerdict, ProviderVerdict
+from soc_agent.domain.intel import AggregateVerdict, IntelVerdict, ProviderVerdict, aggregate
 from soc_agent.storage.tables import intel_result
 from soc_agent.tools.intel import IntelProvider, ProviderError
 from soc_agent.tools.ioc import Ioc
@@ -153,3 +153,18 @@ def _quota_wait(conn: Connection, provider: IntelProvider, at: datetime) -> floa
 def _store(conn: Connection, verdict: ProviderVerdict) -> ProviderVerdict:
     conn.execute(sa.insert(intel_result).values(**verdict.model_dump(exclude={"cached"})))
     return verdict
+
+
+def reputation(
+    conn: Connection,
+    providers: list[IntelProvider],
+    ioc: Ioc,
+    local_evidence: bool = False,
+    now: Clock = _now,
+    sleep: Callable[[float], None] = time.sleep,
+) -> AggregateVerdict:
+    """Consulta el IOC en cada proveedor y agrega los veredictos."""
+    if not providers:
+        raise ValueError("no hay proveedores de inteligencia configurados")
+    verdicts = [lookup(conn, p, ioc, now, sleep) for p in providers]
+    return aggregate(verdicts, local_evidence)
