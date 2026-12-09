@@ -26,7 +26,7 @@ from Evtx.Evtx import FileHeader
 from soc_agent.domain.events import AuthActivity, Event, OcsfClass, OcsfStatus, TzSource
 
 NAME = "windows_security"
-VERSION = 1
+VERSION = 2  # 2: acepta EVTX 3.x de cualquier versión menor (Windows 10/11 escribe 3.2)
 PARSER = f"{NAME}@{VERSION}"
 PROVIDER = "Microsoft-Windows-Security-Auditing"
 STATUS = {4624: OcsfStatus.SUCCESS, 4625: OcsfStatus.FAILURE}
@@ -90,6 +90,16 @@ class _Record:
     raw: str
 
 
+def _header_ok(header: FileHeader) -> bool:
+    # FileHeader.verify() exige la versión 3.1 y rechaza los EVTX 3.2 de Windows 10/11.
+    return (
+        header.check_magic()
+        and header.major_version() == 3
+        and header.header_chunk_size() == 0x1000
+        and header.checksum() == header.calculate_checksum()
+    )
+
+
 class WindowsSecurityParser:
     def __init__(self, options: Options) -> None:
         self.options = options
@@ -128,7 +138,7 @@ class WindowsSecurityParser:
         with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as buf:
             try:
                 header = FileHeader(buf, 0)
-                chunks = list(header.chunks()) if header.verify() else None
+                chunks = list(header.chunks()) if _header_ok(header) else None
             except Exception:  # noqa: BLE001  # python-evtx lanza struct.error, IndexError…
                 chunks = None
             if chunks is None:  # cabecera rota o con checksum que no cuadra
