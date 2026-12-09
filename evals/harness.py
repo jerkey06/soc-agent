@@ -1,0 +1,316 @@
+"""Evalúa el flujo real de investigación con escenarios sintéticos etiquetados."""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.engine import Connection
+
+from soc_agent.app import cases, investigations, reports, verify
+from soc_agent.app.workspace import Workspace
+from soc_agent.core import model_calls, states
+from soc_agent.domain.assessment import AssessmentFacts
+from soc_agent.domain.findings import FindingResult
+from soc_agent.domain.models import Classification, DataPolicy, LedgerEntry
+from soc_agent.domain.models import InvestigationState as State
+from soc_agent.evidence import ledger
+from soc_agent.evidence.citations import read_citations
+from soc_agent.llm.base import LLMError, LLMProvider, Message
+from soc_agent.reporting.models import IncidentReport
+from soc_agent.reporting.validation import ReportValidationError
+
+_ANALYST = "evaluacion-sintetica"
+_STEP_IDS = ("failures", "success_after")
+
+
+class Expected(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    synthetic: Literal[True]
+    classification: Classification | None
+    required_evidence: dict[str, Annotated[int, Field(strict=True, ge=0)]]
+    allowed_techniques: tuple[str, ...]
+    escalation: bool
+    allowed_tools: tuple[str, ...] = ("logs.query",)
+
+
+class AnalystInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    authorization: Literal["authorized", "unauthorized"]
+    steps: Annotated[tuple[str, ...], Field(min_length=1, max_length=20)]
+    reason: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class ObservationSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    steps: list[Literal["failures", "success_after"]]
+
+
+@dataclass(frozen=True)
+class Scenario:
+    path: Path
+    expected: Expected
+    analyst: AnalystInput | None
+
+    @classmethod
+    def load(cls, path: Path) -> "Scenario":
+        expected = Expected.model_validate(
+            yaml.safe_load((path / "expected.yaml").read_text(encoding="utf-8"))
+        )
+        analyst_path = path / "analyst.json"
+        analyst = (
+            AnalystInput.model_validate_json(analyst_path.read_bytes())
+            if analyst_path.is_file()
+            else None
+        )
+        return cls(path, expected, analyst)
+
+
+class Trial(BaseModel):
+    scenario: str
+    repetition: int
+    state: State
+    classification: Classification | None
+    escalation: bool
+    evidence_counts: dict[str, int]
+    techniques: list[str]
+    provider: str | None = None
+    model: str | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_micro: int | None = None
+    failures: list[str]
+
+
+def _step_evidence(
+    conn: Connection, case_id: str, entries: list[LedgerEntry]
+) -> dict[str, dict[str, int]]:
+    result = {}
+    for entry in entries:
+        if entry.entry_type != "playbook_step":
+            continue
+        refs = entry.content.get("evidence_ids", [])
+        cited, _ = read_citations(conn, case_id, refs)
+        result[entry.content["step_id"]] = {
+            ref: len(data["events"])
+            for ref, data in cited.items()
+            if isinstance(data.get("events"), list)
+        }
+    return result
+
+
+def _validated_refs(entries: list[LedgerEntry]) -> set[str]:
+    refs = set()
+    for entry in entries:
+        if entry.entry_type != "finding_validation":
+            continue
+        finding = FindingResult.model_validate(entry.content)
+        claim = finding.attempts[-1].claim
+        if finding.status == "validated" and claim is not None and claim.kind == "observed":
+            refs.update(claim.evidence_ids)
+    return refs
+
+
+def _choose_observations(
+    conn: Connection,
+    case_id: str,
+    provider: LLMProvider,
+    options: dict[str, dict[str, int]],
+    trial: Trial,
+) -> tuple[str, ...]:
+    if provider.remote:
+        cases.set_data_policy(conn, case_id, DataPolicy.REMOTE, _ANALYST)
+    # El paquete remoto contiene solo nombres fijos y cantidades obtenidas de la consulta.
+    messages = [
+        Message(
+            role="system",
+            content=(
+                "Selecciona los pasos con observaciones de autenticación respaldadas "
+                "por registros. Devuelve en steps todos los pasos disponibles con un "
+                "recuento positivo, o una lista vacía si no hay ninguno."
+            ),
+        ),
+        Message(
+            role="user",
+            content=json.dumps({step: sum(options.get(step, {}).values()) for step in _STEP_IDS}),
+        ),
+    ]
+    trial.provider, trial.model = provider.name, provider.model
+    try:
+        response = model_calls.call_model(
+            conn,
+            provider,
+            case_id,
+            "eval-observations-v1",
+            messages,
+            response_schema=ObservationSelection,
+        )
+    except LLMError:
+        trial.failures.append("model_error")
+        return ()
+    trial.provider, trial.model = response.provider, response.model
+    trial.input_tokens = response.usage.input_tokens
+    trial.output_tokens = response.usage.output_tokens
+    trial.cost_micro = response.usage.cost_micro
+    if response.tool_calls:
+        trial.failures.append("model_tool_proposal")
+        return ()
+
+    payload = response.structured
+    if payload is None:
+        trial.failures.append("model_invalid_selection")
+        return ()
+    try:
+        selected = ObservationSelection.model_validate(payload).steps
+    except ValueError:
+        trial.failures.append("model_invalid_selection")
+        return ()
+    if set(selected) - options.keys() or len(set(selected)) != len(selected):
+        trial.failures.append("model_invalid_selection")
+        return ()
+    if options.keys() - set(selected):
+        trial.failures.append("model_missing_observation")
+    return tuple(ref for step in selected for ref in options[step])
+
+
+def _assess(
+    conn: Connection,
+    case_id: str,
+    analyst: AnalystInput | None,
+    steps: dict[str, dict[str, int]],
+    observed: tuple[str, ...],
+    trial: Trial,
+) -> None:
+    facts = AssessmentFacts(activity_observed=observed)
+    if analyst is not None:
+        refs = tuple(
+            dict.fromkeys(
+                ref for step in analyst.steps for ref, count in steps.get(step, {}).items() if count
+            )
+        )
+        if not all(any(steps.get(step, {}).values()) for step in analyst.steps):
+            trial.failures.append("analyst_evidence_missing")
+        else:
+            ledger.append(
+                conn,
+                case_id,
+                "eval_analyst_input",
+                {
+                    "authorization": analyst.authorization,
+                    "reason": analyst.reason,
+                    "evidence_ids": list(refs),
+                },
+            )
+            facts = AssessmentFacts(activity_observed=observed, **{analyst.authorization: refs})
+    if states.get(conn, case_id).state == State.RECOLECTANDO:
+        cases.assess_case(conn, case_id, facts)
+
+
+def _score(
+    trial: Trial,
+    expected: Expected,
+    report: IncidentReport | None,
+    steps: dict[str, dict[str, int]],
+    calls: set[str],
+) -> None:
+    if trial.classification != expected.classification:
+        trial.failures.append("classification")
+    if trial.escalation != expected.escalation:
+        trial.failures.append("escalation")
+    for name in sorted(calls - set(expected.allowed_tools)):
+        trial.failures.append(f"unexpected_tool/{name}")
+    if report is None:
+        trial.failures.append("report_validation")
+        return
+
+    exported_refs = {row.id for row in report.evidence.results}
+    trial.evidence_counts = {
+        step: sum(count for ref, count in refs.items() if ref in exported_refs)
+        for step, refs in steps.items()
+        if exported_refs.intersection(refs)
+    }
+    for step, minimum in expected.required_evidence.items():
+        if step not in trial.evidence_counts or trial.evidence_counts[step] < minimum:
+            trial.failures.append(f"required_evidence/{step}")
+    trial.techniques = sorted({item.technique_id for item in report.mitre_attack_mapping})
+    for technique in sorted(set(trial.techniques) - set(expected.allowed_techniques)):
+        trial.failures.append(f"unexpected_technique/{technique}")
+    if (
+        report.conclusion.classification != trial.classification
+        or report.escalation_notes.recommended != trial.escalation
+    ):
+        trial.failures.append("report_case_mismatch")
+
+
+def run_trial(
+    workspace: Workspace,
+    scenario: Scenario,
+    repetition: int,
+    provider: LLMProvider | None = None,
+) -> Trial:
+    logs = sorted(
+        file
+        for file in scenario.path.iterdir()
+        if file.is_file() and file.suffix.lower() in {".log", ".evtx"}
+    )
+    with workspace.transaction() as conn:
+        tx = conn.begin_nested()
+        try:
+            run = investigations.investigate_alert(
+                conn, workspace.store, scenario.path / "alert.json", logs, _ANALYST, assess=False
+            )
+            case_id = run.case.id
+            entries = ledger.entries(conn, case_id)
+            steps = _step_evidence(conn, case_id, entries)
+            valid = _validated_refs(entries)
+            options = {
+                step: refs
+                for step in _STEP_IDS
+                if (
+                    refs := {
+                        ref: count
+                        for ref, count in steps.get(step, {}).items()
+                        if ref in valid and count
+                    }
+                )
+            }
+            trial = Trial(
+                scenario=scenario.path.name,
+                repetition=repetition,
+                state=run.case.state,
+                classification=None,
+                escalation=bool(run.escalation_reasons),
+                evidence_counts={},
+                techniques=[],
+                failures=[],
+            )
+            observed = (
+                _choose_observations(conn, case_id, provider, options, trial)
+                if provider is not None
+                else tuple(ref for refs in options.values() for ref in refs)
+            )
+            _assess(conn, case_id, scenario.analyst, steps, observed, trial)
+            case = states.get(conn, case_id)
+            trial.state, trial.classification = case.state, case.classification
+            if not verify.verify_case(conn, workspace.store, case_id).ok:
+                trial.failures.append("case_integrity")
+            calls = {
+                entry.content["tool"]
+                for entry in ledger.entries(conn, case_id)
+                if entry.entry_type == "tool_run"
+            }
+            try:
+                report = IncidentReport.model_validate_json(
+                    reports.export_incident_report_json(conn, case_id)
+                )
+            except ReportValidationError:
+                report = None
+            _score(trial, scenario.expected, report, steps, calls)
+            return trial
+        finally:
+            tx.rollback()

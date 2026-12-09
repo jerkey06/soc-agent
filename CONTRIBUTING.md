@@ -126,6 +126,40 @@ la autorización de la actividad. La investigación se ejecuta localmente.
 `soc report` imprime el JSON validado. Si falla una validación bloqueante, imprime
 el error en stderr y devuelve el código 2.
 
+### Evaluaciones de investigación
+
+Con las migraciones aplicadas y `SOC_DATABASE_URL` apuntando a una base de pruebas,
+ejecuta desde la raíz del repositorio:
+
+```bash
+python -m evals --repeat 3
+python -m evals --scenario auth-smoke --live --repeat 3
+```
+
+El modo predeterminado usa las observaciones deterministas del playbook. El
+modo `--live` carga el proveedor configurado mediante `SOC_LLM_PROVIDER`,
+`SOC_LLM_MODEL` y su credencial. Puedes elegir otro modelo mediante `--model`.
+El proveedor recibe nombres de pasos y recuentos de eventos sintéticos y
+devuelve una selección de observaciones. Cualquier propuesta de herramienta
+falla la repetición. La clasificación usa las reglas del caso y las
+observaciones seleccionadas.
+
+Cada carpeta de `evals/` contiene `alert.json`, logs opcionales con extensión
+`.log` o `.evtx` y un `expected.yaml`. Marca `synthetic: true` y define
+`classification` (usa `null` para un caso en espera y sin clasificación),
+`required_evidence` (paso y mínimo de registros), `allowed_techniques` y
+`escalation`. Un mínimo de cero exige una evidencia de consulta aunque su
+resultado esté vacío. `allowed_tools` admite por defecto solo `logs.query`.
+Un `analyst.json` opcional aporta una adjudicación sintética independiente
+con `authorization` (`authorized` o `unauthorized`), `steps` y `reason`.
+Los pasos adjudicados deben tener evidencia verificable con registros.
+
+La salida JSON incluye resultados por repetición, estabilidad de estado,
+clasificación y escalamiento, y uso del modelo cuando aplica. El código de
+salida es 0 si todas las repeticiones pasan, 1 si alguna falla o diverge, y
+2 si la configuración es inválida. Cada repetición revierte su caso en la
+base de datos y usa un almacén temporal. La secuencia de IDs puede avanzar.
+
 En la sesión, `/nuevo` crea un caso, `/adjuntar <ruta>` copia el original al almacén y ejecuta `artifact.describe`, `/estado` muestra las herramientas ejecutadas y sus evidencias, y `/verificar` valida el caso. El agente conversacional llega con H1-11. `SOC_ANALYST` fija el nombre del analista; si falta, se usa el usuario del sistema.
 
 Con Compose, la sesión usa `soc_app_user` (contraseña `SOC_APP_PASSWORD`, creado en el primer arranque de la base por `docker/db-init.sh`) y el servicio `migrate` aplica las migraciones con el dueño antes de arrancarla. Los archivos de `./entrada` se ven en `/home/soc/entrada`, en solo lectura:

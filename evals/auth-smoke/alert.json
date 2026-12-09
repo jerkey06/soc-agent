@@ -1,0 +1,9 @@
+{
+  "alert_category": "authentication_failure",
+  "source": "sensor-sintetico",
+  "rule": "Inicio de sesión fallido",
+  "source_ip": "203.0.113.17",
+  "target_account": "demo",
+  "target_host": "lab",
+  "window": {"start": "2026-10-01T12:00:00Z", "end": "2026-10-01T12:01:00Z"}
+}
