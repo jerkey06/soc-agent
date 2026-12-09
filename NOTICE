@@ -1,4 +1,4 @@
-SOC Agent
+VIGIL
 Copyright 2026 The SOC Agent Authors
 
 This product includes detection rules from SigmaHQ (https://github.com/SigmaHQ/sigma),
@@ -13,4 +13,4 @@ The MITRE Corporation. ATT&CK terms of use: https://attack.mitre.org/resources/l
 
 The optional packet-capture sandbox image (docker/tshark.Dockerfile) installs TShark from
 Debian packages, licensed under GPL-2.0-or-later. It runs as a separate process and is not
-linked with SOC Agent. See docs/licencias-terceros.md.
+linked with VIGIL. See docs/licencias-terceros.md.

@@ -1,4 +1,4 @@
-"""Ejecuta las evaluaciones de SOC Agent desde el repositorio."""
+"""Ejecuta las evaluaciones de VIGIL desde el repositorio."""
 
 import argparse
 import json

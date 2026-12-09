@@ -1,6 +1,6 @@
 # Guía de extensión: conectores y playbooks
 
-SOC Agent es un monolito modular. Las herramientas no conocen al LLM. Los playbooks son YAML
+VIGIL es un monolito modular. Las herramientas no conocen al LLM. Los playbooks son YAML
 declarativos que solo pueden usar herramientas locales aprobadas. Todo resultado pasa por el
 ledger. Cada extensión mantiene esas reglas, que import-linter y las pruebas comprueban
 (`lint-imports`, `pytest`).

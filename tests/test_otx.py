@@ -89,6 +89,7 @@ def test_request_paths_and_key_header(value, kind, path):
     OtxProvider(api_key=FAKE, get=get).lookup(_ioc(value, kind))
     url, headers = get.calls[0]
     assert url == f"https://otx.alienvault.com/api/v1/indicators/{path}/general"
+    assert headers["User-Agent"] == "VIGIL"
     assert headers["X-OTX-API-KEY"] == FAKE
 
 

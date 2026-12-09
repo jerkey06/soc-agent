@@ -34,7 +34,9 @@ def test_pdf_preserves_sections_and_evidence_in_both_languages(language, header,
     pdf = render_pdf(sample_report(language))
     assert pdf.startswith(b"%PDF-")
     reader = PdfReader(BytesIO(pdf))
+    assert reader.metadata.author == "VIGIL"
     assert reader.trailer["/Root"]["/Lang"] == language
+    assert all(page.extract_text().splitlines()[0] == "VIGIL" for page in reader.pages)
     assert all(page.get("/Annots") is None for page in reader.pages)
     text = " ".join(" ".join(page.extract_text().split()) for page in reader.pages)
     lines = [line.strip() for page in reader.pages for line in page.extract_text().splitlines()]

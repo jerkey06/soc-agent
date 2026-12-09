@@ -43,6 +43,8 @@ def test_docx_preserves_sections_timeline_and_evidence(language, title, first, l
     assert len(sections) == len(set(sections)) == 15
     assert sections[0] == first and sections[-1] == last
     assert doc.core_properties.title == title
+    assert doc.core_properties.author == "VIGIL"
+    assert doc.sections[0].header.paragraphs[0].text == "VIGIL"
     assert doc.core_properties.language == language
     footer = doc.sections[0].footer.paragraphs[0]
     assert footer.text.strip() == ("Página" if language == "es" else "Page")
@@ -66,7 +68,9 @@ def test_docx_preserves_sections_timeline_and_evidence(language, title, first, l
 def test_imported_template_preserves_style_and_escapes_data(tmp_path):
     path = tmp_path / "institucional.docx"
     document = Document()
-    document.sections[0].header.paragraphs[0].text = "{{ report.document_information.incident_id }}"
+    document.sections[0].header.paragraphs[
+        0
+    ].text = "{{ product.name }} · {{ report.document_information.incident_id }}"
     field = OxmlElement("w:fldSimple")
     field.set(qn("w:instr"), r"PAGE \* MERGEFORMAT")
     document.sections[0].footer.paragraphs[0]._p.append(field)
@@ -80,7 +84,7 @@ def test_imported_template_preserves_style_and_escapes_data(tmp_path):
     original = path.read_bytes()
 
     rendered = Document(BytesIO(render_docx(sample_report("en"), path)))
-    assert rendered.sections[0].header.paragraphs[0].text == "INC-SYNTHETIC"
+    assert rendered.sections[0].header.paragraphs[0].text == "VIGIL · INC-SYNTHETIC"
     assert rendered.paragraphs[0].text == "Executive Summary"
     assert rendered.paragraphs[0].style.name == "Heading 1"
     assert rendered.paragraphs[1].text == DISPLAY_TEXT

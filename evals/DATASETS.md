@@ -1,4 +1,4 @@
-# Datasets públicos para evaluar SOC Agent
+# Datasets públicos para evaluar VIGIL
 
 **H2-16 · #74 · Verificación documental al 8 de diciembre de 2026**
 

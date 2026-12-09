@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "soc-agent"
 dynamic = ["version"]
-description = "Agente de IA para analistas SOC L1: investigación basada en evidencias y reportes verificables"
+description = "VIGIL — Autonomous Security Investigation Agent"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"

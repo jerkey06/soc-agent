@@ -1,9 +1,13 @@
 <div align="center">
 
-# 🛡️ SOC Agent
+# VIGIL
 
-**Asistente de investigación para analistas SOC L1: investigaciones guiadas por playbooks, cada
-conclusión respaldada por evidencia verificable e informes firmados.**
+**AUTONOMOUS SECURITY INVESTIGATION AGENT**
+
+*Every alert has a story. VIGIL finds it.*
+
+VIGIL vigila señales, investiga alertas y correlaciona evidencias para ayudarte a entender
+qué sucede dentro de tu infraestructura.
 
 [![CI](https://github.com/jerkey06/soc-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/jerkey06/soc-agent/actions/workflows/ci.yml)
 [![Licencia: Apache-2.0](https://img.shields.io/badge/licencia-Apache--2.0-blue.svg)](LICENSE)
@@ -23,8 +27,8 @@ conclusión respaldada por evidencia verificable e informes firmados.**
 
 ---
 
-> **English summary.** SOC Agent is an open-source assistant for Tier-1 SOC analysts. It runs
-> deterministic, versioned playbooks over the logs, packet captures and emails you give it. Every
+> **English summary.** VIGIL is an open-source security investigation agent. It investigates
+> alerts and correlates evidence from logs, packet captures and email using versioned playbooks. Every
 > original file and tool result goes into a tamper-evident, hash-chained *Evidence Ledger*. Every
 > claim in the report must cite that evidence. A human analyst closes or escalates the case, and
 > the final report is signed with Ed25519. The agent never takes response actions: it does not
@@ -33,7 +37,7 @@ conclusión respaldada por evidencia verificable e informes firmados.**
 
 ## Índice
 
-- [Por qué SOC Agent](#por-qué-soc-agent)
+- [Por qué VIGIL](#por-qué-vigil)
 - [Características](#características)
 - [Cómo funciona](#cómo-funciona)
 - [En acción](#en-acción)
@@ -49,9 +53,9 @@ conclusión respaldada por evidencia verificable e informes firmados.**
 - [Contribuir](#contribuir)
 - [Licencia y avisos](#licencia-y-avisos)
 
-## Por qué SOC Agent
+## Por qué VIGIL
 
-Un analista L1 pasa buena parte del turno repitiendo los mismos pasos para cada alerta:
+Los equipos de seguridad repiten los mismos pasos para muchas alertas:
 
 - abrir los logs;
 - filtrar por host y ventana de tiempo;
@@ -61,7 +65,7 @@ Un analista L1 pasa buena parte del turno repitiendo los mismos pasos para cada 
 Los asistentes basados solo en un LLM aceleran eso, pero sus conclusiones son difíciles de
 auditar.
 
-SOC Agent invierte el enfoque:
+VIGIL invierte el enfoque:
 
 - **El procedimiento es determinista.** Cada categoría de alerta ejecuta un playbook YAML con
   versión, revisable en un PR.
@@ -135,17 +139,17 @@ como crítico en el inventario.
 recomienda escalar: hubo un acceso exitoso después de los fallos y el activo es crítico. Sin
 confirmación de autorización, la clasificación queda `inconclusive`: la herramienta no supone.
 
-<img src="docs/img/cli-investigate.svg" alt="Salida de soc investigate: caso INC-00001 analizado, tres consultas con su evidencia y dos motivos de escalamiento" width="100%">
+<img src="docs/img/cli-investigate.svg" alt="VIGIL en soc investigate: caso INC-00001 analizado, tres consultas con su evidencia y dos motivos de escalamiento" width="100%">
 
 **2. Revisar.** El analista confirma que el acceso no estaba autorizado, corrige la clasificación
 y la severidad con su justificación, y escala el caso. La corrección queda en el ledger.
 
-<img src="docs/img/cli-review.svg" alt="Salida de soc review: evaluación corregida a true_positive con severidad alta y caso escalado" width="100%">
+<img src="docs/img/cli-review.svg" alt="VIGIL en soc review: evaluación corregida a true_positive con severidad alta y caso escalado" width="100%">
 
 **3. Verificar.** La cadena del ledger, los originales y la firma Ed25519 de la versión final
 se comprueban de nuevo.
 
-<img src="docs/img/cli-verify.svg" alt="Salida de soc verify: caso íntegro, 25 entradas del ledger, 2 artefactos y versión final firmada" width="100%">
+<img src="docs/img/cli-verify.svg" alt="VIGIL en soc verify: cadena del ledger, dos artefactos y firma de la versión final verificados" width="100%">
 
 **4. Informe.** PDF con las 15 secciones: cada hallazgo cita su evidencia y su entrada del
 ledger, cada original aparece con su SHA-256 y los IOC salen desactivados (`auth[.]log`).
@@ -180,6 +184,8 @@ pytest && ruff check . && lint-imports
 Los requisitos completos están en la [guía de usuario](docs/guia-usuario.md#1-instalación).
 
 ## Uso
+
+El ejecutable de esta versión es `soc`.
 
 ```bash
 # 1. Contexto: inventario de activos y catálogo ATT&CK oficial de MITRE
@@ -291,7 +297,7 @@ registro original y la zona horaria con la que se interpretó.
 
 ## Seguridad y privacidad
 
-SOC Agent procesa datos hostiles por definición, así que está diseñado para que ni los datos ni
+VIGIL procesa datos hostiles por definición, así que está diseñado para que ni los datos ni
 el modelo puedan tomar el control:
 
 - **Sin acciones destructivas.** Las herramientas son de lectura y análisis. No existe ninguna
@@ -431,5 +437,5 @@ terceros:
 - **TShark:** GPL-2.0-or-later; solo se usa como proceso externo en la imagen opcional del
   sandbox.
 
-SOC Agent es una herramienta de apoyo a la investigación. No sustituye el criterio de un
+VIGIL es una herramienta de apoyo a la investigación. No sustituye el criterio de un
 analista ni constituye asesoría legal o de cumplimiento.

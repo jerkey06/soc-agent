@@ -36,9 +36,13 @@ from soc_agent.app import intel as intel_app
 from soc_agent.app import review as review_app
 from soc_agent.app import timeline as timeline_app
 from soc_agent.app import verify as verify_app
+from soc_agent.branding import DESCRIPTOR, NAME, TAGLINE
 from soc_agent.domain.models import Classification, Confidence, DataPolicy, Severity
 
-app = typer.Typer(add_completion=False)
+app = typer.Typer(
+    add_completion=False,
+    help=f"{NAME} · {DESCRIPTOR}\n\n{TAGLINE}\n\nSin comando abre la sesión interactiva.",
+)
 playbooks_app = typer.Typer(help="Procedimientos de investigación disponibles.")
 app.add_typer(playbooks_app, name="playbooks")
 attack_app = typer.Typer(help="Catálogo MITRE ATT&CK versionado.")
@@ -91,10 +95,7 @@ def _fail(e: Exception) -> None:
 
 @app.callback(invoke_without_command=True)
 def main(ctx: typer.Context) -> None:
-    """SOC Agent: asistente de investigación para analistas SOC L1.
-
-    Sin comando abre la sesión interactiva.
-    """
+    """Carga la configuración e inicia la sesión interactiva por defecto."""
     try:
         config.load()  # antes que nada lea el entorno
         keychain.load()  # antes de observability: así los logs también los ocultan
@@ -257,7 +258,8 @@ def session() -> None:
         _fail(e)
         raise typer.Exit(2) from None
     s = Session(ws)
-    console.print("SOC Agent — sesión interactiva. /ayuda lista los comandos.")
+    console.print(f"{NAME} — sesión interactiva. /ayuda lista los comandos.")
+    console.print(TAGLINE, style="dim", markup=False)
     try:
         while True:
             try:

@@ -1,4 +1,4 @@
-# Rendimiento de SOC Agent con datos sintéticos
+# Rendimiento de VIGIL con datos sintéticos
 
 H5-11 mide los cuatro requisitos de la sección 10 del [diseño técnico](diseno-tecnico.md). Los tiempos corresponden a una ejecución local reproducible. La capacidad con datos reales requiere mediciones adicionales.
 

@@ -1,10 +1,10 @@
-# Diseño Técnico — SOC Agent
+# Diseño Técnico — VIGIL
 
 Dec 8, 2026 · @Emiliano Ponce Garcia
 
 ## 1. Resumen y alcance
 
-SOC Agent se construirá como un monolito modular en Python: herramientas deterministas producen evidencias, el LLM planifica e interpreta, y ninguna conclusión se acepta sin referencias a evidencias. Este diseño desarrolla el PRD v1.0 de SOC Agent y es una propuesta para revisión técnica.
+VIGIL se construirá como un monolito modular en Python: herramientas deterministas producen evidencias, el LLM planifica e interpreta, y ninguna conclusión se acepta sin referencias a evidencias. Este diseño desarrolla el PRD v1.0 de VIGIL y es una propuesta para revisión técnica.
 
 **Objetivo del primer lanzamiento:** investigar cinco escenarios (fuerza bruta, phishing, PowerShell sospechoso, conexión de red sospechosa y malware por hash) y entregar un Incident Investigation Report verificable.
 
@@ -36,7 +36,7 @@ Las decisiones priorizan trazabilidad y simplicidad. Las tres primeras son las q
 
 La arquitectura separa quién decide (núcleo), quién calcula (herramientas) y qué queda probado (ledger).
 
-&#91;embedded content: arquitectura lógica de SOC Agent\]
+&#91;embedded content: arquitectura lógica de VIGIL\]
 
 El LLM nunca accede a archivos, base de datos ni red: solo propone llamadas que el núcleo valida y ejecuta.
 
@@ -153,7 +153,7 @@ Cada proveedor implementa `lookup(ioc) -> ProviderVerdict`, con caché, control 
 
 Las discrepancias se muestran por proveedor. Las IP privadas y los dominios internos nunca se consultan fuera. No se suben archivos: solo se consultan hashes.
 
-**VirusTotal es un conector opcional, desactivado por defecto.** Su [API pública](https://docs.virustotal.com/reference/public-vs-premium-api) permite 4 solicitudes por minuto y 500 al día. Prohíbe el uso en productos comerciales y en flujos de negocio que no aporten archivos nuevos. Que SOC Agent sea de código abierto no exime a quien lo use en un SOC corporativo: cada usuario aporta su propia clave y la documentación lo advierte.
+**VirusTotal es un conector opcional, desactivado por defecto.** Su [API pública](https://docs.virustotal.com/reference/public-vs-premium-api) permite 4 solicitudes por minuto y 500 al día. Prohíbe el uso en productos comerciales y en flujos de negocio que no aporten archivos nuevos. Que VIGIL sea de código abierto no exime a quien lo use en un SOC corporativo: cada usuario aporta su propia clave y la documentación lo advierte.
 
 ### 5.5 MITRE ATT&CK
 
@@ -385,7 +385,7 @@ Se propone reordenar el roadmap del PRD en entregas verticales, porque sus crite
 
 ## 13. Proyecto de código abierto
 
-SOC Agent se publicará como código abierto, con licencia Apache-2.0 propuesta: es permisiva e incluye concesión de patentes. Si se quiere obligar a publicar los cambios de quien lo ofrezca como servicio, la alternativa es AGPL-3.0.
+VIGIL se publicará como código abierto, con licencia Apache-2.0 propuesta: es permisiva e incluye concesión de patentes. Si se quiere obligar a publicar los cambios de quien lo ofrezca como servicio, la alternativa es AGPL-3.0.
 
 | Componente de terceros | Condición | Tratamiento |
 | --- | --- | --- |

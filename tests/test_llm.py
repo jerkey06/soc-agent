@@ -84,6 +84,7 @@ def test_request_shape_with_tools_and_history():
     _provider(post).complete(history, [DESCRIBE])
     url, headers, body, _ = post.calls[0]
     assert url == "https://openrouter.ai/api/v1/chat/completions"
+    assert headers["X-Title"] == "VIGIL"
     assert headers["Authorization"] == f"Bearer {FAKE}"
     assert body["model"] == "openai/gpt-4o-mini"
     assert body["messages"][2]["tool_calls"][0]["function"] == {

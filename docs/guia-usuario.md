@@ -1,6 +1,6 @@
-# Guía de usuario
+# Guía de usuario de VIGIL
 
-SOC Agent investiga alertas de seguridad en la estación del analista o en un servidor del equipo.
+VIGIL investiga alertas de seguridad en la estación del analista o en un servidor del equipo.
 Ejecuta playbooks deterministas sobre los archivos que le das y conserva cada original y cada
 resultado en una cadena de hashes, el *Evidence Ledger*. Propone una conclusión con su evidencia,
 y la cierras o escalas tú, con un informe firmado.

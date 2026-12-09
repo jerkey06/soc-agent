@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from soc_agent.branding import NAME
 from soc_agent.llm.base import (
     LLMError,
     LLMOutputError,
@@ -109,7 +110,7 @@ class OpenRouterProvider:
         return {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
-            "X-Title": "SOC Agent",
+            "X-Title": NAME,
         }
 
     def _routing(self, body: dict[str, Any]) -> None:

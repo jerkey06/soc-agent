@@ -55,6 +55,14 @@ def _session(lines):
 # --- Sin base de datos ---
 
 
+def test_help_shows_the_product_identity():
+    res = runner.invoke(app, ["--help"])
+    assert res.exit_code == 0
+    assert "VIGIL" in res.output
+    assert "AUTONOMOUS SECURITY INVESTIGATION AGENT" in res.output
+    assert "Every alert has a story. VIGIL finds it." in res.output
+
+
 def test_session_without_config_exits_2(monkeypatch):
     monkeypatch.delenv("SOC_DATABASE_URL", raising=False)
     res = runner.invoke(app, [])
@@ -66,6 +74,8 @@ def test_session_commands_without_case(monkeypatch, tmp_path):
     _use(monkeypatch, FakeWorkspace(None, ArtifactStore(tmp_path)))
     res = _session(["hola", "/ayuda", "/inventado", "/adjuntar x.pcap", "/estado", "/salir"])
     assert res.exit_code == 0
+    assert "VIGIL — sesión interactiva" in res.output
+    assert "Every alert has a story. VIGIL finds it." in res.output
     assert "llega con H1-11" in res.output
     assert "/adjuntar <ruta>" in res.output
     assert "Comando desconocido: /inventado" in res.output
