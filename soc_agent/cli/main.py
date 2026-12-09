@@ -35,7 +35,7 @@ ERRORS = (LookupError, RuntimeError, ValueError, OSError)
 HELP = """Comandos:
   /nuevo            crea un caso y lo deja abierto
   /abrir <caso>     abre un caso existente
-  /adjuntar <ruta>  añade un original al caso y ejecuta artifact.describe
+  /adjuntar <ruta>  añade y describe un original; analiza cabeceras y MIME si es correo
   /estado           estado, originales, herramientas ejecutadas y evidencias
   /politica [local|seudonimizado|remoto]
                     muestra o cambia a qué proveedores LLM pueden ir los datos
@@ -154,12 +154,19 @@ class Session:
         case_id = self._case()
         with self.ws.transaction() as conn:
             item = cases.add_artifact(conn, self.ws.store, case_id, Path(arg).expanduser())
-            result = cases.run_tool(
-                conn, self.ws.store, case_id, "artifact.describe", {"artifact_id": item.id}
-            )
+            args = {"artifact_id": item.id}
+            result = cases.run_tool(conn, self.ws.store, case_id, "artifact.describe", args)
+            mail = None
+            if (
+                Path(item.name).suffix.casefold() == ".eml"
+                or result.summary.get("detected_type") == "email"
+            ):
+                mail = cases.run_tool(conn, self.ws.store, case_id, "email.analyze", args)
         console.print(f"Original {item.id}: {item.name} ({item.size_bytes} bytes)", markup=False)
         console.print(f"sha256 {item.sha256}", highlight=False)
         _show_tool("artifact.describe", result)
+        if mail is not None:
+            _show_tool("email.analyze", mail)
 
     def status(self, _: str) -> None:
         case_id = self._case()

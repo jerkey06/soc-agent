@@ -263,6 +263,21 @@ La imagen separada instala TShark desde Debian. La revisión de distribución de
 la imagen y sus avisos corresponde a H5-12.
 [Manual de TShark](https://www.wireshark.org/docs/man-pages/tshark.html)
 
+### Analizar correo `.eml`
+
+En la sesión interactiva, abre un caso y usa `/adjuntar entrada/mensaje.eml`.
+La herramienta local `email.analyze` deja evidencia con cabeceras, resultados
+SPF, DKIM y DMARC declarados, discrepancias entre dominios de remitente, URLs
+y SHA-256 de adjuntos. Las referencias identifican la cabecera o la parte MIME.
+La sesión muestra los conteos y el ID de evidencia. El cuerpo completo queda
+en el original, y el análisis no abre los enlaces ni ejecuta los adjuntos.
+
+La autenticación queda marcada como no verificada. Si un adjunto MIME se
+reserializa para calcular su hash, la evidencia lo indica en `hash_basis`.
+Los correos mayores de 10 MiB se rechazan; el resultado señala los recortes
+de cabeceras, partes, texto o URLs y los adjuntos que no se pudieron decodificar.
+[RFC 8601](https://www.rfc-editor.org/rfc/rfc8601.html)
+
 ### Evaluaciones de investigación
 
 Con las migraciones aplicadas y `SOC_DATABASE_URL` apuntando a una base de pruebas,
