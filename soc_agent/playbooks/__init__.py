@@ -2,7 +2,11 @@
 
 from importlib.resources import files
 
-_BUILTINS = {"brute-force": "brute-force.yaml"}
+_BUILTINS = {
+    "brute-force": "brute-force.yaml",
+    "suspicious-powershell": "suspicious-powershell.yaml",
+    "malware-hash": "malware-hash.yaml",
+}
 
 
 def builtin_ids() -> tuple[str, ...]:

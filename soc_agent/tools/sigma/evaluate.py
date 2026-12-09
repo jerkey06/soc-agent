@@ -127,6 +127,8 @@ def evaluate(args: SigmaIn, ctx: ToolContext) -> ToolOutput:
     summary = {
         "rules_evaluated": len(rules),
         "events_scanned": scanned,
+        "match_count": len(matches),
+        "high_matches": sum(m.level in ("high", "critical") for m in matches),
         "matches": [
             {
                 "rule": items[0].title,

@@ -14,7 +14,8 @@ from sqlalchemy.engine import Connection
 from soc_agent.domain.events import Event, event_json
 from soc_agent.evidence import ledger
 from soc_agent.storage.tables import artifact, event
-from soc_agent.tools.logs.query import Cursor, LogMatch, QueryIn, QueryPage
+from soc_agent.tools.ioc import Ioc
+from soc_agent.tools.logs.query import HASH_ATTRIBUTES, Cursor, LogMatch, QueryIn, QueryPage
 
 BATCH = 1000
 
@@ -68,6 +69,9 @@ def query_events(conn: Connection, case_id: str, args: QueryIn, timeout_s: int) 
         stmt = stmt.where(cols.host == args.host)
     if args.ip is not None:
         stmt = stmt.where(sa.or_(cols.src_ip == args.ip, cols.dst_ip == args.ip))
+    if args.file_hash is not None:
+        attribute = HASH_ATTRIBUTES[len(args.file_hash)]
+        stmt = stmt.where(cols.attributes.contains({attribute: args.file_hash}))
     for name in ("src_ip", "class_uid", "activity_id", "status_id"):
         value = getattr(args, name)
         if value is not None:
@@ -130,3 +134,17 @@ def scan_events(
     if len(rows) > limit:
         after = Cursor(time_utc=events[-1].time_utc, id=events[-1].id)
     return events, after
+
+
+def seen_in_events(conn: Connection, case_id: str, ioc: Ioc) -> bool:
+    """El IOC aparece en los eventos normalizados del caso: evidencia local para intel."""
+    cols = event.c
+    if ioc.kind == "ip":
+        found = sa.or_(cols.src_ip == ioc.value, cols.dst_ip == ioc.value)
+    elif ioc.kind == "hash" and len(ioc.value) in HASH_ATTRIBUTES:
+        found = cols.attributes.contains({HASH_ATTRIBUTES[len(ioc.value)]: ioc.value})
+    else:
+        # shortcut: dominios, URL y correos no se buscan aún; sin campo normalizado para ellos.
+        return False
+    stmt = sa.select(sa.literal(1)).where(cols.investigation_id == case_id, found).limit(1)
+    return conn.execute(stmt).first() is not None

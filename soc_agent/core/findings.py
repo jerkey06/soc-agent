@@ -79,9 +79,10 @@ def check_claim(
         else:
             content = cited[item]
             texts.extend(evidence_texts(content))
-            if isinstance(content.get("events"), list):
-                # Una página respalda el número de eventos que contiene.
-                observed.add(str(len(content["events"])))
+            for key in ("events", "matches"):
+                if isinstance(content.get(key), list):
+                    # Una página respalda el número de eventos o coincidencias que contiene.
+                    observed.add(str(len(content[key])))
 
     for item in dict.fromkeys(claim.entities):
         if not contains_entity(item, texts):

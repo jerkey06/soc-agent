@@ -218,7 +218,11 @@ def test_playbooks_list_does_not_require_database(monkeypatch):
     monkeypatch.delenv("SOC_DATABASE_URL", raising=False)
     result = runner.invoke(app, ["playbooks", "list", "--json"])
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == [{"id": "brute-force", "version": 1}]
+    assert json.loads(result.stdout) == [
+        {"id": "brute-force", "version": 1},
+        {"id": "suspicious-powershell", "version": 1},
+        {"id": "malware-hash", "version": 1},
+    ]
 
 
 @pytest.mark.parametrize("payload", ['{"alert_category": ', '{"alert_category":"unsupported"}'])

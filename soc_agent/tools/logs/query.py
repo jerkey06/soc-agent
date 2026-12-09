@@ -17,6 +17,9 @@ from pydantic import (
 from soc_agent.domain.events import TzSource
 from soc_agent.tools.contract import ToolContext, ToolOutput, ToolSpec
 
+# Longitud del hash en hexadecimal → atributo donde lo guarda el parser (Sysmon: Hashes).
+HASH_ATTRIBUTES = {32: "md5", 40: "sha1", 64: "sha256"}
+
 
 class Cursor(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -35,11 +38,19 @@ class QueryIn(BaseModel):
     activity_id: int | None = Field(default=None, strict=True, ge=0, le=2**31 - 1)
     status_id: int | None = Field(default=None, strict=True, ge=0, le=2**31 - 1)
     host: str | None = Field(default=None, min_length=1, max_length=256)
+    file_hash: str | None = Field(
+        default=None, pattern=r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$"
+    )
     start_time: AwareDatetime | None = None
     after_time: AwareDatetime | None = None
     end_time: AwareDatetime | None = None
     limit: int = Field(default=20, strict=True, ge=1, le=100)
     cursor: Cursor | None = None
+
+    @field_validator("file_hash")
+    @classmethod
+    def _lower(cls, value: str | None) -> str | None:
+        return value.lower() if value else value
 
     @model_validator(mode="after")
     def _check_range(self) -> "QueryIn":

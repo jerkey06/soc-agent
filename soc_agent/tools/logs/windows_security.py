@@ -22,6 +22,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from ipaddress import ip_address
+from itertools import islice
 from typing import Any, BinaryIO
 
 from Evtx.Evtx import FileHeader
@@ -113,7 +114,7 @@ class WindowsSecurityParser:
         self.stats = Stats()
         self._refs: set[str] = set()
 
-    def parse(self, f: BinaryIO) -> Iterator[Event]:
+    def _read(self, f: BinaryIO) -> Iterator["_Record | None"]:
         head = f.read(256)
         f.seek(0)
         if head.startswith(EVTX_MAGIC):
@@ -123,7 +124,10 @@ class WindowsSecurityParser:
         else:
             records, fmt = self._xml(f), "xml"
         self.stats.formats.add(fmt)
-        for n, record in enumerate(records, 1):
+        return records
+
+    def parse(self, f: BinaryIO) -> Iterator[Event]:
+        for n, record in enumerate(self._read(f), 1):
             self.stats.records += 1
             if record is None:
                 self.stats.unrecognized += 1
@@ -343,3 +347,12 @@ def _from_json(obj: dict, raw: str) -> _Record:
         raw=raw,
         user_sid=(system.get("Security") or {}).get("#attributes", {}).get("UserID"),
     )
+
+
+def provider(f: BinaryIO, limit: int = 1000) -> str | None:
+    """Proveedor del primer registro que lo declara, para elegir el parser de un log."""
+    reader = WindowsSecurityParser(Options(investigation_id="", artifact_id=""))
+    for record in islice(reader._read(f), limit):
+        if record is not None and record.provider:
+            return record.provider
+    return None

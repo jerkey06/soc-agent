@@ -322,7 +322,8 @@ def investigate(
         list[Path] | None,
         typer.Option(
             "--log",
-            help="Log Linux o archivo .evtx. Se puede repetir.",
+            help="Log Linux o de Windows (.evtx o .xml: Seguridad, Sysmon o PowerShell). "
+            "Se puede repetir.",
             exists=True,
             dir_okay=False,
             readable=True,
@@ -330,7 +331,7 @@ def investigate(
     ] = None,
     json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
 ) -> None:
-    """Crea un caso local, ingiere los logs indicados y ejecuta el playbook de autenticación."""
+    """Crea un caso local, ingiere los logs indicados y ejecuta el playbook de la alerta."""
     try:
         ws = workspace.Workspace.from_env()
         try:

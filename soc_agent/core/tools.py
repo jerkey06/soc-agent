@@ -23,7 +23,7 @@ from sqlalchemy.engine import Connection
 
 from soc_agent.core import intel
 from soc_agent.core import limits as case_limits
-from soc_agent.core.events import query_events, scan_events
+from soc_agent.core.events import query_events, scan_events, seen_in_events
 from soc_agent.domain.events import Event
 from soc_agent.domain.intel import AggregateVerdict
 from soc_agent.domain.models import ToolStatus
@@ -181,7 +181,8 @@ class _CaseArtifacts:
 
     def reputation(self, ioc: Ioc) -> AggregateVerdict:
         conn, providers = self._intel_access()
-        return intel.reputation(conn, providers(), ioc)
+        local = seen_in_events(conn, self.case_id, ioc)
+        return intel.reputation(conn, providers(), ioc, local_evidence=local)
 
 
 class ToolRunner:
