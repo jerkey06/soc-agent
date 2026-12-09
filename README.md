@@ -377,7 +377,8 @@ partida.
 | `SOC_SIGNING_KEY` | Clave Ed25519 que firma los casos aprobados |
 | `SOC_API_TOKEN` | Token de la API local |
 
-También puedes ponerlas, salvo los secretos, en un `config.toml` de usuario. La lista completa y
+También puedes ponerlas, salvo los secretos, en un `config.toml` de usuario, y guardar los
+secretos en el llavero del sistema con `soc secret set`. La lista completa y
 el formato del archivo están en la [guía de usuario](docs/guia-usuario.md#2-configuración).
 
 ## Hoja de ruta

@@ -7,6 +7,7 @@ archivo como "[red]…" no debe cambiar la salida.
 import getpass
 import json as jsonlib
 import os
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
@@ -25,6 +26,7 @@ from soc_agent.app import (
     config,
     emails,
     investigations,
+    keychain,
     models,
     reports,
     workspace,
@@ -43,6 +45,8 @@ attack_app = typer.Typer(help="Catálogo MITRE ATT&CK versionado.")
 app.add_typer(attack_app, name="attack")
 assets_app = typer.Typer(help="Inventario de activos: criticidad para la severidad (CSV o YAML).")
 app.add_typer(assets_app, name="assets")
+secret_app = typer.Typer(help="Claves de API y otros secretos en el llavero del sistema.")
+app.add_typer(secret_app, name="secret")
 console = Console()
 
 ERRORS = (LookupError, RuntimeError, ValueError, OSError)
@@ -93,6 +97,7 @@ def main(ctx: typer.Context) -> None:
     """
     try:
         config.load()  # antes que nada lea el entorno
+        keychain.load()  # antes de observability: así los logs también los ocultan
         observability.configure()
     except (ValueError, OSError) as e:
         _fail(e)
@@ -1082,3 +1087,44 @@ def keygen(
         "SOC_SIGNING_PUBLIC_KEY=<ruta>.pub",
         markup=False,
     )
+
+
+_SECRET_NAME = typer.Argument(help="Variable, p. ej. OPENROUTER_API_KEY", show_default=False)
+
+
+@secret_app.command("set")
+def secret_set(name: Annotated[str, _SECRET_NAME]) -> None:
+    """Guarda un secreto; el valor se pide sin mostrarlo o se lee de stdin, nunca como argumento."""
+    try:
+        keychain.check_name(name)
+        # Con tubería (scripts), una línea de stdin: getpass lee la consola y se quedaría esperando.
+        tty = sys.stdin.isatty()
+        value = typer.prompt(name, hide_input=True) if tty else sys.stdin.readline().strip()
+        where = keychain.store(name, value)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(f"{name} guardado en el {where}.", markup=False)
+
+
+@secret_app.command("delete")
+def secret_delete(name: Annotated[str, _SECRET_NAME]) -> None:
+    """Borra un secreto del llavero y del archivo de respaldo."""
+    try:
+        removed = keychain.remove(name)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(
+        f"{name} borrado del {' y del '.join(removed)}."
+        if removed
+        else f"{name} no estaba guardado.",
+        markup=False,
+    )
+
+
+@secret_app.command("list")
+def secret_list() -> None:
+    """De dónde sale cada secreto (entorno, llavero o archivo), sin mostrar su valor."""
+    for name, source in keychain.sources().items():
+        console.print(f"{name:24} {source}", markup=False)

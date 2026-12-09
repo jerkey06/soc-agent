@@ -2,6 +2,9 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 
+import keyring
+import keyring.backend
+import keyring.errors
 import pytest
 import sqlalchemy as sa
 from alembic import command
@@ -16,6 +19,37 @@ CASE_ID = "INC-TEST-1"
 def _no_user_config(tmp_path, monkeypatch):
     """Las pruebas nunca leen el config.toml real de quien las ejecuta."""
     monkeypatch.setenv("SOC_CONFIG_FILE", str(tmp_path / "sin-config.toml"))
+
+
+class MemoryKeyring(keyring.backend.KeyringBackend):
+    priority = 1
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.store: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service, username):
+        return self.store.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.store[(service, username)] = password
+
+    def delete_password(self, service, username):
+        if self.store.pop((service, username), None) is None:
+            raise keyring.errors.PasswordDeleteError(username)
+
+
+@pytest.fixture(autouse=True)
+def memory_keyring(monkeypatch):
+    """Ni el llavero real de quien ejecuta las pruebas ni secretos cargados de otra prueba."""
+    from soc_agent.app import keychain
+
+    previous = keyring.get_keyring()
+    ring = MemoryKeyring()
+    keyring.set_keyring(ring)
+    monkeypatch.setattr(keychain, "loaded", {})
+    yield ring
+    keyring.set_keyring(previous)
 
 
 @pytest.fixture(scope="session")
