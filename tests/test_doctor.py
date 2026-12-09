@@ -30,7 +30,7 @@ def test_offline_run_reports_every_gap_with_its_fix(cfg, net):
     assert checks["Configuración"].fix == "Ejecuta vigil init"
     assert checks["Docker"].status == "aviso"
     assert checks["Base de datos"].status == "fallo"
-    assert "VIGIL_DATABASE_URL" in checks["Base de datos"].fix
+    assert "vigil init --yes --managed-db" in checks["Base de datos"].fix
     assert checks["Almacén de originales"].status == "fallo"
     assert checks["Clave de OpenRouter"].fix == "vigil secret set OPENROUTER_API_KEY"
     assert checks["Modelo"].fix == "vigil config set llm.model <modelo>"
@@ -76,7 +76,7 @@ def test_unreachable_database_fails_with_the_compose_fix(cfg, monkeypatch):
     check = _by_name(doctor.run(online=False))["Base de datos"]
     assert check.status == "fallo"
     assert check.detail.startswith("no conecta")
-    assert "docker compose up -d --wait db" in check.fix
+    assert "vigil init --yes --managed-db" in check.fix
 
 
 def test_migrated_database_is_ok_and_a_missing_table_is_reported(engine, cfg, monkeypatch):

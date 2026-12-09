@@ -26,6 +26,7 @@ from vigil_investigate.app import (
     captures,
     cases,
     config,
+    database,
     emails,
     investigations,
     keychain,
@@ -1290,6 +1291,7 @@ def _wizard(values: dict[str, object], fixed: set[str], check: bool) -> None:
     if provider != "local" and policy == "local":
         _warn("con la política local el modelo remoto no recibirá datos de los casos")
     ask("general.analyst", "Nombre del analista", getpass.getuser())
+    ask("general.artifact_dir", "Carpeta de originales", str(config.data_dir() / "artefactos"))
     if "general.internal_domains" not in fixed:
         domains = _current("general.internal_domains", values, [])
         text = typer.prompt(
@@ -1354,11 +1356,19 @@ def init(
     ] = None,
     max_tool_calls: Annotated[int | None, typer.Option(min=1, help="Por caso")] = None,
     max_tokens: Annotated[int | None, typer.Option(min=1, help="Por caso")] = None,
+    managed_db: Annotated[
+        bool | None,
+        typer.Option(
+            "--managed-db/--no-managed-db",
+            help=f"Crea o arranca PostgreSQL en Docker ({database.CONTAINER}) y lo migra",
+            show_default=False,
+        ),
+    ] = None,
     check: Annotated[
         bool, typer.Option("--check/--no-check", help="Comprueba claves y modelo en línea")
     ] = True,
 ) -> None:
-    """Configura idioma, apariencia, modelo, claves, política de datos y límites.
+    """Configura idioma, apariencia, modelo, claves, política de datos, límites y la base.
 
     Pregunta lo que no viene en las opciones y lo guarda en config.toml.
 
@@ -1383,20 +1393,53 @@ def init(
         values.update(given)
         if not yes:
             _wizard(values, set(given), check)
+            if managed_db is None:
+                # Por omisión sí, salvo que ya haya otra base configurada (p. ej. Compose).
+                default = not get_env("VIGIL_DATABASE_URL") or bool(
+                    get_env("VIGIL_DATABASE_OWNER_URL")
+                )
+                managed_db = typer.confirm(
+                    f"¿Preparar la base de datos PostgreSQL en Docker ({database.CONTAINER})?",
+                    default=default,
+                )
         elif check and "llm.model" in values:
             chosen = str(_current("llm.provider", values, "openrouter"))
             url = _current("llm.local_url", values)
             secret = "VIGIL_LOCAL_LLM_API_KEY" if chosen == "local" else "OPENROUTER_API_KEY"
             if found := _models(chosen, url, get_env(secret)):
                 setup_app.check_model(str(values["llm.model"]), found)
+        if managed_db and not _current("general.artifact_dir", values):
+            values["general.artifact_dir"] = str(config.data_dir() / "artefactos")
         path = config.save(values)
     except ERRORS as e:
         _fail(e)
         raise typer.Exit(2) from None
     console.print(f"Configuración guardada en {path}.", markup=False)
+    if managed_db:
+        _managed_db()
     for name in _missing_secrets(values):
         _warn(f"falta {name}: guárdala con vigil secret set {name}")
     console.print("Listo. Escribe vigil para abrir la sesión.", markup=False)
+
+
+def _managed_db() -> None:
+    console.print(
+        f"Preparando PostgreSQL en Docker ({database.CONTAINER}); la primera vez descarga "
+        f"{database.IMAGE} y tarda unos minutos.",
+        markup=False,
+    )
+    try:
+        db = database.setup()
+    except ERRORS as e:
+        _fail(e)
+        console.print("Corrígelo y repite: vigil init --yes --managed-db", markup=False)
+        raise typer.Exit(2) from None
+    what = "creada" if db.created else "arrancada"
+    console.print(
+        f"Base de datos {what} en 127.0.0.1:{db.port}, migrada y con el usuario de la "
+        "aplicación; las contraseñas están en el llavero.",
+        markup=False,
+    )
 
 
 # --- Ajustes después de instalar (H6-06) ---

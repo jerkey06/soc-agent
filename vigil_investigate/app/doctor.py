@@ -89,14 +89,17 @@ def _schema_gaps(conn: sa.Connection) -> list[str]:
 
 
 def _database() -> Check:
-    fix_migrate = "Aplica las migraciones: docker compose run --rm migrate"
+    fix_migrate = (
+        "Aplica las migraciones: vigil init --yes --managed-db (base de vigil init) "
+        "o docker compose run --rm migrate"
+    )
     url = get_env("VIGIL_DATABASE_URL")
     if not url:
         return Check(
             "Base de datos",
             "fallo",
             "falta VIGIL_DATABASE_URL",
-            "Defínela en el entorno o con vigil secret set VIGIL_DATABASE_URL",
+            "Créala con vigil init --yes --managed-db, o defínela con vigil secret set",
         )
     # Sin connect_timeout, un host que no responde deja doctor colgado minutos.
     engine = sa.create_engine(url, connect_args={"connect_timeout": 5})
@@ -115,7 +118,8 @@ def _database() -> Check:
             "Base de datos",
             "fallo",
             f"no conecta: {detail}",
-            "Levántala con docker compose up -d --wait db y revisa VIGIL_DATABASE_URL",
+            "Arráncala con vigil init --yes --managed-db (o docker compose up -d --wait db) "
+            "y revisa VIGIL_DATABASE_URL",
         )
     finally:
         engine.dispose()

@@ -105,12 +105,14 @@ def test_interactive_init_validates_key_and_model(cfg, net, memory_keyring):
         "",  # modelo por defecto
         "",  # política: remote_pseudonymized con un modelo remoto
         "ana",
+        "",  # carpeta de originales por defecto
         "corp.example",
         "y",  # OTX
         "",  # sin clave de OTX
         "n",  # VirusTotal
         "",  # herramientas por caso
         "50000",
+        "n",  # sin base gestionada
     ]
     res = CliRunner().invoke(app, ["init"], input="\n".join(answers) + "\n")
     assert res.exit_code == 0, res.output
@@ -122,6 +124,7 @@ def test_interactive_init_validates_key_and_model(cfg, net, memory_keyring):
         "general": {
             "language": "en",
             "analyst": "ana",
+            "artifact_dir": str(config.data_dir() / "artefactos"),
             "data_policy": "remote_pseudonymized",
             "internal_domains": ["corp.example"],
         },
@@ -133,8 +136,8 @@ def test_interactive_init_validates_key_and_model(cfg, net, memory_keyring):
 
 
 def test_interactive_local_model_needs_no_key_and_only_asks_what_is_missing(cfg, net):
-    # URL, modelo, política, analista, dominios, OTX, VirusTotal y los dos límites.
-    answers = ["", "x/otro", "", "", "", "n", "n", "", ""]
+    # URL, modelo, política, analista, originales, dominios, OTX, VirusTotal, límites y base.
+    answers = ["", "x/otro", "", "", "", "", "n", "n", "", "", "n"]
     res = CliRunner().invoke(
         app,
         ["init", "--provider", "local", "--language", "es", "--theme", "plain"],

@@ -26,15 +26,25 @@ capturas de red, levanta también el sandbox de TShark con `--profile pcap` (§5
 
 ### Con pip
 
-Requiere Python 3.12 o superior y una base PostgreSQL 18 con el esquema migrado (`alembic upgrade
-head` con el usuario propietario).
+Requiere Python 3.12 o superior y Docker para la base de datos.
 
 ```bash
 pip install .
-export VIGIL_DATABASE_URL=postgresql+psycopg://vigil_app_user:...@127.0.0.1:5432/vigil
-export VIGIL_ARTIFACT_DIR=~/vigil/artefactos
-vigil --help
+vigil init        # pregunta lo necesario y prepara PostgreSQL en Docker
+vigil doctor      # comprueba que todo esté listo
 ```
+
+`vigil init` crea el contenedor `vigil-db` (PostgreSQL 18, volumen `vigil-db-data`, publicado
+solo en `127.0.0.1`), genera las contraseñas, aplica las migraciones con el usuario dueño de las
+tablas y crea `vigil_app_user` en el rol `vigil_app`. Las dos URL van al llavero del sistema:
+`VIGIL_DATABASE_URL` para la aplicación y `VIGIL_DATABASE_OWNER_URL` para las migraciones. Si el
+contenedor ya existe, lo arranca y aplica las migraciones pendientes, así que
+`vigil init --yes --managed-db` sirve también después de actualizar. El contenedor se reinicia
+solo con Docker (`--restart unless-stopped`). La primera vez descarga la imagen de PostgreSQL.
+
+Si prefieres tu propia base PostgreSQL 18, contesta que no (o usa `--no-managed-db`), migra el
+esquema con `alembic upgrade head` y el usuario propietario, y define `VIGIL_DATABASE_URL` con
+el usuario de la aplicación y `VIGIL_ARTIFACT_DIR`.
 
 La aplicación se conecta con el rol `vigil_app`, que solo puede insertar y leer en el ledger, en
 las versiones finales y en los resultados de inteligencia. Ni siquiera la propia aplicación
@@ -114,6 +124,7 @@ y lo guarda. Por debajo, todo se configura con variables de entorno o, salvo los
 | Variable | Para qué |
 | --- | --- |
 | `VIGIL_DATABASE_URL` | Conexión a PostgreSQL con el usuario de la aplicación |
+| `VIGIL_DATABASE_OWNER_URL` | Conexión con el dueño de las tablas, para las migraciones de la base que crea `vigil init` |
 | `VIGIL_ARTIFACT_DIR` | Almacén de originales, direccionado por SHA-256 |
 | `VIGIL_ANALYST` | Nombre del analista en las acciones humanas (por omisión, el usuario del sistema) |
 | `VIGIL_DATA_POLICY` | Política de datos de los casos nuevos: `local` (por omisión), `remote_pseudonymized` o `remote` |
@@ -139,10 +150,10 @@ vigil init
 ```
 
 Pregunta, en este orden: idioma, apariencia, proveedor del modelo, clave de OpenRouter (o la URL
-del servidor local), modelo, política de datos, nombre del analista, dominios internos,
-proveedores de inteligencia con sus claves y límites por investigación. Enter acepta el valor
-entre corchetes, que es el que ya tienes configurado; por eso volver a ejecutarlo sirve para
-cambiar algo.
+del servidor local), modelo, política de datos, nombre del analista, carpeta de originales,
+dominios internos, proveedores de inteligencia con sus claves, límites por investigación y si
+prepara la base de datos en Docker (§1). Enter acepta el valor entre corchetes, que es el que ya
+tienes configurado; por eso volver a ejecutarlo sirve para cambiar algo.
 
 Cada clave se prueba al momento contra su servicio y, si la rechaza, se vuelve a pedir. El
 modelo se busca en la lista de OpenRouter o del servidor local y, si no está, se sugieren los
@@ -246,7 +257,7 @@ theme = "auto"
 
 Una clave desconocida, con un tipo erróneo o con un valor fuera de los admitidos detiene
 `vigil` con el motivo. Los secretos
-(`VIGIL_DATABASE_URL`, `VIGIL_API_TOKEN`, `OPENROUTER_API_KEY`, `VIGIL_LOCAL_LLM_API_KEY`,
+(`VIGIL_DATABASE_URL`, `VIGIL_DATABASE_OWNER_URL`, `VIGIL_API_TOKEN`, `OPENROUTER_API_KEY`, `VIGIL_LOCAL_LLM_API_KEY`,
 `OTX_API_KEY`, `VIRUSTOTAL_API_KEY`) no se aceptan en el archivo: van en el llavero o en el
 entorno.
 
