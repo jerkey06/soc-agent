@@ -72,6 +72,11 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
   - Una validación `whitelist` o un falso positivo declarado → `clean`.
   - Uno o más pulses → `suspicious`. OTX no da veredicto y sus pulses incluyen indicadores benignos.
   - Sin pulses → `unknown`.
+- **VirusTotal** (`tools/intel/virustotal.py`): opcional y **desactivado por defecto**. Solo se activa si pones tu propia clave en `VIRUSTOTAL_API_KEY`.
+  - Cuota: la de la API pública (4 peticiones por minuto y 500 al día), que `lookup` respeta. Con una cuenta premium, `VIRUSTOTAL_PER_MINUTE` y `VIRUSTOTAL_PER_DAY` la cambian.
+  - Veredicto según `last_analysis_stats`: 3 o más motores `malicious` → `malicious`; algún `malicious` o `suspicious` → `suspicious`; analizado sin detecciones → `clean`; sin análisis o 404 → `unknown`.
+  - Solo se consultan IOC: nunca se suben archivos ni URL para analizar.
+  - **Términos de uso:** la [API pública](https://docs.virustotal.com/reference/public-vs-premium-api) prohíbe el uso en productos comerciales y en flujos de negocio que no aporten archivos nuevos. Que SOC Agent sea de código abierto no te exime: si lo usas en un SOC corporativo, necesitas una licencia de VirusTotal que lo permita. La responsabilidad es de quien pone la clave.
 - Lo consultado sale a un servicio externo: solo IOC sintéticos o públicos en desarrollo. Las salvaguardas que impiden consultar IP privadas o dominios internos llegan con H3-06.
 
 **Límites por investigación:** `SOC_MAX_TOOL_CALLS` (30 por defecto) y `SOC_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.

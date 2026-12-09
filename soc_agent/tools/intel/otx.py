@@ -14,35 +14,17 @@ OTX no consulta correos.
 
 import json
 import os
-import urllib.error
-import urllib.request
-from collections.abc import Callable
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Any
 from urllib.parse import quote
 
 from soc_agent.domain.intel import IntelVerdict, ProviderVerdict
-from soc_agent.tools.intel import ProviderError
+from soc_agent.tools.intel import Get, ProviderError, http_get, retry_after
 from soc_agent.tools.ioc import Ioc
 
 BASE = "https://otx.alienvault.com"
 MAX_PULSES = 10  # pulses guardados en raw; el total va en detections
-
-# (url, cabeceras, timeout) -> (estado HTTP, Retry-After, cuerpo). Inyectable en pruebas.
-Get = Callable[[str, dict[str, str], float], tuple[int, str | None, bytes]]
-
-
-def _urllib_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, str | None, bytes]:
-    request = urllib.request.Request(url, headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, None, response.read(8 * 1024 * 1024)
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers.get("Retry-After"), e.read(64 * 1024)
-    except (urllib.error.URLError, TimeoutError) as e:
-        reason = getattr(e, "reason", e)
-        raise ProviderError(f"no se pudo contactar con OTX: {reason}", retryable=True) from None
 
 
 def _paths(ioc: Ioc) -> tuple[str, str]:
@@ -61,13 +43,6 @@ def _paths(ioc: Ioc) -> tuple[str, str]:
     raise ProviderError(f"OTX no consulta IOC de tipo {ioc.kind}")
 
 
-def _retry_after(value: str | None) -> float | None:
-    try:
-        return float(value) if value is not None else None
-    except ValueError:  # también puede venir como fecha HTTP; se usa la espera propia
-        return None
-
-
 class OtxProvider:
     name = "otx"
     kinds = frozenset({"ip", "domain", "url", "hash"})
@@ -76,7 +51,7 @@ class OtxProvider:
     per_day: int | None = None
     ttl_s = 24 * 3600
 
-    def __init__(self, api_key: str | None = None, timeout_s: float = 20, get: Get = _urllib_get):
+    def __init__(self, api_key: str | None = None, timeout_s: float = 20, get: Get = http_get):
         self._api_key = api_key or None
         self.timeout_s = timeout_s
         self._get = get
@@ -94,7 +69,7 @@ class OtxProvider:
         headers = {"Accept": "application/json", "User-Agent": "soc-agent"}
         if self._api_key:
             headers["X-OTX-API-KEY"] = self._api_key
-        status, retry_after, body = self._get(
+        status, wait, body = self._get(
             f"{BASE}/api/v1/indicators/{api_type}/{value}/general", headers, self.timeout_s
         )
         reference = f"{BASE}/indicator/{web_type}/{value}"
@@ -113,7 +88,7 @@ class OtxProvider:
         if status == 404:
             return verdict(IntelVerdict.UNKNOWN, raw={"status": 404})
         if status == 429 or status >= 500:
-            raise ProviderError(f"OTX respondió {status}", True, _retry_after(retry_after))
+            raise ProviderError(f"OTX respondió {status}", True, retry_after(wait))
         if status in (401, 403):
             raise ProviderError("OTX rechazó la clave (OTX_API_KEY)")
         if status != 200:
