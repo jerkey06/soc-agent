@@ -6,12 +6,12 @@ import pytest
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from soc_agent.core import intel
-from soc_agent.core.intel import lookup
-from soc_agent.domain.intel import IntelVerdict, ProviderVerdict
-from soc_agent.storage.tables import intel_result
-from soc_agent.tools.intel import ProviderError
-from soc_agent.tools.ioc import Ioc, ioc_id
+from vigil_investigate.core import intel
+from vigil_investigate.core.intel import lookup
+from vigil_investigate.domain.intel import IntelVerdict, ProviderVerdict
+from vigil_investigate.storage.tables import intel_result
+from vigil_investigate.tools.intel import ProviderError
+from vigil_investigate.tools.ioc import Ioc, ioc_id
 
 T0 = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 

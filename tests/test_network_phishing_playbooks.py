@@ -8,16 +8,16 @@ import pytest
 import sqlalchemy as sa
 from typer.testing import CliRunner
 
-from soc_agent.app import investigations, workspace
-from soc_agent.cli.main import app
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.pcap import worker
-from soc_agent.pcap.models import CaptureAnalysis
-from soc_agent.pcap.queue import CaptureResult, CaptureStatus, PcapQueue
-from soc_agent.reporting.models import IncidentReport
-from soc_agent.storage.tables import evidence
-from soc_agent.tools import pcap as pcap_tool
+from vigil_investigate.app import investigations, workspace
+from vigil_investigate.cli.main import app
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.pcap import worker
+from vigil_investigate.pcap.models import CaptureAnalysis
+from vigil_investigate.pcap.queue import CaptureResult, CaptureStatus, PcapQueue
+from vigil_investigate.reporting.models import IncidentReport
+from vigil_investigate.storage.tables import evidence
+from vigil_investigate.tools import pcap as pcap_tool
 
 runner = CliRunner()
 

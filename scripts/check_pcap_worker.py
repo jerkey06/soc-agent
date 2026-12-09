@@ -12,8 +12,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from soc_agent.pcap.models import CaptureAnalysis
-from soc_agent.pcap.queue import MAX_CAPTURE_BYTES, CaptureResult, CaptureStatus, PcapQueue
+from vigil_investigate.pcap.models import CaptureAnalysis
+from vigil_investigate.pcap.queue import MAX_CAPTURE_BYTES, CaptureResult, CaptureStatus, PcapQueue
 
 # Tramas sintéticas creadas en memoria y leídas solo desde la captura.
 _ETHERNET = bytes.fromhex("0200000000020200000000010800")
@@ -213,7 +213,7 @@ def check_cli(fixtures: Path, binary: bytes) -> None:
         for sample, status, check in experiments:
             original_size = sample.stat().st_size
             process = subprocess.run(
-                ["soc", "analyze", str(sample), "--json"],
+                ["vigil", "analyze", str(sample), "--json"],
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -226,7 +226,7 @@ def check_cli(fixtures: Path, binary: bytes) -> None:
                 assert report["packets"] == 6
                 check(CaptureAnalysis.model_validate(report["analysis"]))
             assert sample.stat().st_size == original_size
-            print("soc analyze", sample.name, status)
+            print("vigil analyze", sample.name, status)
 
 
 def fixture_data() -> dict[str, bytes]:

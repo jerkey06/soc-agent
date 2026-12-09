@@ -1,19 +1,20 @@
 # Entorno local del MVP: aplicación + PostgreSQL (diseño técnico §10).
-name: soc-agent
+name: vigil
 
-x-owner-url: &owner-url postgresql+psycopg://${POSTGRES_USER:-soc_owner}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-soc_agent}
+x-owner-url: &owner-url postgresql+psycopg://${POSTGRES_USER:-vigil_owner}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-vigil}
 
 services:
   db:
     image: postgres:18
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-soc_agent}
-      POSTGRES_USER: ${POSTGRES_USER:-soc_owner}
+      POSTGRES_DB: ${POSTGRES_DB:-vigil}
+      POSTGRES_USER: ${POSTGRES_USER:-vigil_owner}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env (ver .env.example)}
-      SOC_APP_PASSWORD: ${SOC_APP_PASSWORD:?Define SOC_APP_PASSWORD en .env (ver .env.example)}
+      VIGIL_DB_APP_USER: ${VIGIL_DB_APP_USER:-vigil_app_user}
+      VIGIL_APP_PASSWORD: ${VIGIL_APP_PASSWORD:-${SOC_APP_PASSWORD:?Define VIGIL_APP_PASSWORD en .env (ver .env.example)}}
     volumes:
       - db-data:/var/lib/postgresql
-      - ./docker/db-init.sh:/docker-entrypoint-initdb.d/10-soc-app-user.sh:ro
+      - ./docker/db-init.sh:/docker-entrypoint-initdb.d/10-vigil-app-user.sh:ro
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432" # solo localhost, nunca expuesto en la red
     healthcheck:
@@ -26,8 +27,8 @@ services:
   migrate:
     build: .
     environment:
-      SOC_DATABASE_URL: *owner-url
-    working_dir: /opt/soc-agent # donde está pyproject.toml con [tool.alembic]
+      VIGIL_DATABASE_URL: *owner-url
+    working_dir: /opt/vigil # donde está pyproject.toml con [tool.alembic]
     command: ["alembic", "upgrade", "head"]
     depends_on:
       db:
@@ -36,23 +37,23 @@ services:
   app:
     build: .
     environment:
-      SOC_DATABASE_URL: postgresql+psycopg://soc_app_user:${SOC_APP_PASSWORD}@db:5432/${POSTGRES_DB:-soc_agent}
-      SOC_ARTIFACT_DIR: /home/soc/artifacts
-      SOC_LLM_PROVIDER: ${SOC_LLM_PROVIDER:-openrouter}
-      SOC_LLM_MODEL: ${SOC_LLM_MODEL:-}
+      VIGIL_DATABASE_URL: postgresql+psycopg://${VIGIL_DB_APP_USER:-vigil_app_user}:${VIGIL_APP_PASSWORD:-${SOC_APP_PASSWORD}}@db:5432/${POSTGRES_DB:-vigil}
+      VIGIL_ARTIFACT_DIR: /home/vigil/artifacts
+      VIGIL_LLM_PROVIDER: ${VIGIL_LLM_PROVIDER:-${SOC_LLM_PROVIDER:-openrouter}}
+      VIGIL_LLM_MODEL: ${VIGIL_LLM_MODEL:-${SOC_LLM_MODEL:-}}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      SOC_INTEL_PROVIDERS: ${SOC_INTEL_PROVIDERS:-}
-      SOC_INTERNAL_DOMAINS: ${SOC_INTERNAL_DOMAINS:-}
+      VIGIL_INTEL_PROVIDERS: ${VIGIL_INTEL_PROVIDERS:-${SOC_INTEL_PROVIDERS:-}}
+      VIGIL_INTERNAL_DOMAINS: ${VIGIL_INTERNAL_DOMAINS:-${SOC_INTERNAL_DOMAINS:-}}
       OTX_API_KEY: ${OTX_API_KEY:-}
       VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
     volumes:
-      - artifacts:/home/soc/artifacts
-      - pcap-inbox:/home/soc/pcap/inbox
-      - pcap-outbox:/home/soc/pcap/outbox
-      - ./entrada:/home/soc/entrada:ro # archivos para /adjuntar, en solo lectura
+      - artifacts:/home/vigil/artifacts
+      - pcap-inbox:/home/vigil/pcap/inbox
+      - pcap-outbox:/home/vigil/pcap/outbox
+      - ./entrada:/home/vigil/entrada:ro # archivos para /adjuntar, en solo lectura
     stdin_open: true
     tty: true
-    command: ["soc"]
+    command: ["vigil"]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -75,8 +76,8 @@ services:
     tmpfs:
       - /tmp:rw,nosuid,nodev,noexec,size=16m
     volumes:
-      - pcap-inbox:/home/soc/pcap/inbox:ro
-      - pcap-outbox:/home/soc/pcap/outbox
+      - pcap-inbox:/home/vigil/pcap/inbox:ro
+      - pcap-outbox:/home/vigil/pcap/outbox
 
 volumes:
   db-data:

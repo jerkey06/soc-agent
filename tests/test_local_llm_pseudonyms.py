@@ -5,16 +5,16 @@ import json
 import pytest
 from pydantic import BaseModel
 
-from soc_agent.core import states
-from soc_agent.core.model_calls import call_model
-from soc_agent.core.policy import violation
-from soc_agent.core.pseudonyms import Pseudonymizer
-from soc_agent.domain.models import DataPolicy
-from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger
-from soc_agent.llm import LLMError, provider_from_env
-from soc_agent.llm.base import LLMResponse, Message, ToolCall
-from soc_agent.llm.local import LocalProvider
+from vigil_investigate.core import states
+from vigil_investigate.core.model_calls import call_model
+from vigil_investigate.core.policy import violation
+from vigil_investigate.core.pseudonyms import Pseudonymizer
+from vigil_investigate.domain.models import DataPolicy
+from vigil_investigate.domain.models import InvestigationState as S
+from vigil_investigate.evidence import ledger
+from vigil_investigate.llm import LLMError, provider_from_env
+from vigil_investigate.llm.base import LLMResponse, Message, ToolCall
+from vigil_investigate.llm.local import LocalProvider
 
 PUBLIC = "9.9.9.9"
 
@@ -67,11 +67,11 @@ def test_local_provider_is_local_only_on_loopback(url, remote):
 
 
 def test_local_provider_from_env(monkeypatch):
-    monkeypatch.setenv("SOC_LLM_PROVIDER", "local")
-    monkeypatch.setenv("SOC_LLM_MODEL", "llama3.1:8b")
-    monkeypatch.delenv("SOC_LOCAL_LLM_URL", raising=False)
+    monkeypatch.setenv("VIGIL_LLM_PROVIDER", "local")
+    monkeypatch.setenv("VIGIL_LLM_MODEL", "llama3.1:8b")
+    monkeypatch.delenv("VIGIL_LOCAL_LLM_URL", raising=False)
     assert provider_from_env().remote is False
-    monkeypatch.setenv("SOC_LOCAL_LLM_URL", "file:///tmp/x")
+    monkeypatch.setenv("VIGIL_LOCAL_LLM_URL", "file:///tmp/x")
     with pytest.raises(LLMError, match="http"):
         provider_from_env()
 
@@ -162,9 +162,9 @@ def _case(conn, policy):
 
 @pytest.mark.parametrize("policy", [DataPolicy.REMOTE_PSEUDONYMIZED, DataPolicy.REMOTE])
 def test_call_model_masks_known_case_entities(conn, tmp_path, policy):
-    from soc_agent.app.cases import add_artifact
-    from soc_agent.core.ingest import ingest
-    from soc_agent.evidence.store import ArtifactStore
+    from vigil_investigate.app.cases import add_artifact
+    from vigil_investigate.core.ingest import ingest
+    from vigil_investigate.evidence.store import ArtifactStore
 
     case_id = _case(conn, policy)
     store = ArtifactStore(tmp_path / "store")

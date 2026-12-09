@@ -6,7 +6,7 @@ import pytest
 from pypdf import PdfReader
 from report_samples import DISPLAY_IOCS, DISPLAY_TEXT, NARRATIVE_IOCS, sample_report
 
-from soc_agent.reporting.pdf import render_pdf
+from vigil_investigate.reporting.pdf import render_pdf
 
 _EXPECTED = [
     ("Información del documento", "Document Information"),

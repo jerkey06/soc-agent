@@ -3,11 +3,11 @@ import re
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.core import states
-from soc_agent.core.states import TRANSITIONS, TransitionError, check_transition
-from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import ledger
-from soc_agent.storage.tables import human_action, investigation
+from vigil_investigate.core import states
+from vigil_investigate.core.states import TRANSITIONS, TransitionError, check_transition
+from vigil_investigate.domain.models import InvestigationState as S
+from vigil_investigate.evidence import ledger
+from vigil_investigate.storage.tables import human_action, investigation
 
 # --- Tabla de transiciones ---
 
@@ -120,7 +120,7 @@ def test_unknown_case(conn):
 
 
 def test_app_role_can_run_the_lifecycle(conn):
-    conn.execute(sa.text("SET LOCAL ROLE soc_app"))
+    conn.execute(sa.text("SET LOCAL ROLE vigil_app"))
     case = states.create(conn)
     states.transition(conn, case.id, S.PLANIFICADA)
     assert _state(conn, case.id) == S.PLANIFICADA

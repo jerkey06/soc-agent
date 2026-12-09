@@ -6,13 +6,13 @@ from datetime import UTC, datetime
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.app.cases import review_claim
-from soc_agent.core import states
-from soc_agent.core.findings import check_claim
-from soc_agent.domain.findings import Claim
-from soc_agent.evidence import ledger
-from soc_agent.llm.base import LLMResponse, Message, ToolCall
-from soc_agent.storage.tables import evidence, tool_run
+from vigil_investigate.app.cases import review_claim
+from vigil_investigate.core import states
+from vigil_investigate.core.findings import check_claim
+from vigil_investigate.domain.findings import Claim
+from vigil_investigate.evidence import ledger
+from vigil_investigate.llm.base import LLMResponse, Message, ToolCall
+from vigil_investigate.storage.tables import evidence, tool_run
 
 CASE = "INC-TEST-1"
 DATA = {

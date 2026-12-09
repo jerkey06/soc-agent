@@ -4,9 +4,15 @@ from datetime import UTC, datetime
 
 import pytest
 
-from soc_agent.domain.events import Event, OcsfClass, TzSource
-from soc_agent.tools.sigma import RULES_DIR, UPSTREAM_COMMIT, _windash, load_rules, parse_rule
-from soc_agent.tools.sigma.evaluate import SigmaIn, curated_rules, evaluate
+from vigil_investigate.domain.events import Event, OcsfClass, TzSource
+from vigil_investigate.tools.sigma import (
+    RULES_DIR,
+    UPSTREAM_COMMIT,
+    _windash,
+    load_rules,
+    parse_rule,
+)
+from vigil_investigate.tools.sigma.evaluate import SigmaIn, curated_rules, evaluate
 
 T0 = datetime(2026, 12, 8, 12, tzinfo=UTC)
 PS = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
@@ -204,9 +210,9 @@ def test_tool_filters_rules():
 
 
 def test_sigma_evaluate_end_to_end(conn, tmp_path):
-    from soc_agent.app.cases import add_artifact, run_tool
-    from soc_agent.core.ingest import ingest
-    from soc_agent.evidence.store import ArtifactStore
+    from vigil_investigate.app.cases import add_artifact, run_tool
+    from vigil_investigate.core.ingest import ingest
+    from vigil_investigate.evidence.store import ArtifactStore
 
     ns = "http://schemas.microsoft.com/win/2004/08/events/event"
     xml = (

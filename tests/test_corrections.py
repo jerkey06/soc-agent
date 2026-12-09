@@ -1,4 +1,4 @@
-"""Registro de correcciones del analista: soc corrections (H5-08), con datos sintéticos."""
+"""Registro de correcciones del analista: vigil corrections (H5-08), con datos sintéticos."""
 
 import json
 from datetime import UTC, datetime
@@ -7,11 +7,11 @@ import sqlalchemy as sa
 from test_review import _analyzed, _Workspace
 from typer.testing import CliRunner
 
-from soc_agent.app import corrections, review, workspace
-from soc_agent.cli import main as cli_main
-from soc_agent.cli.main import app
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import ledger_entry
+from vigil_investigate.app import corrections, review, workspace
+from vigil_investigate.cli import main as cli_main
+from vigil_investigate.cli.main import app
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import ledger_entry
 
 runner = CliRunner()
 

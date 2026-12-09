@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from soc_agent.evidence.store import ArtifactStore
+from vigil_investigate.evidence.store import ArtifactStore
 
 DATA = b"Failed password for jperez from 203.0.113.7\n" * 1000
 SHA = hashlib.sha256(DATA).hexdigest()

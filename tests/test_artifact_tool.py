@@ -5,13 +5,13 @@ from datetime import UTC, datetime
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.app.verify import verify_case
-from soc_agent.core.tools import ToolRunner, default_registry
-from soc_agent.domain.models import ToolStatus
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import artifact
-from soc_agent.tools.artifact import DescribeIn, _detect, describe
+from vigil_investigate.app.verify import verify_case
+from vigil_investigate.core.tools import ToolRunner, default_registry
+from vigil_investigate.domain.models import ToolStatus
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import artifact
+from vigil_investigate.tools.artifact import DescribeIn, _detect, describe
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 PCAP = b"\xd4\xc3\xb2\xa1\x02\x00\x04\x00" + b"\x00" * 16

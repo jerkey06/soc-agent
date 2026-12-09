@@ -4,7 +4,7 @@ Copyright 2026 The SOC Agent Authors
 This product includes detection rules from SigmaHQ (https://github.com/SigmaHQ/sigma),
 licensed under the Detection Rule License (DRL) 1.1
 (https://github.com/SigmaHQ/Detection-Rule-License). The rules, their authors and the license
-text are in soc_agent/tools/sigma/rules/.
+text are in vigil_investigate/tools/sigma/rules/.
 
 Reports may include identifiers and names from MITRE ATT&CK(R). No ATT&CK data is bundled;
 users load the official STIX bundle themselves.

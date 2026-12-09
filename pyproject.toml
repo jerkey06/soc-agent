@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "soc-agent"
+name = "vigil-investigate"
 dynamic = ["version"]
 description = "VIGIL — Autonomous Security Investigation Agent"
 license = "Apache-2.0"
@@ -30,16 +30,17 @@ dependencies = [
 ]
 
 [project.scripts]
-soc = "soc_agent.cli.main:app"
+vigil = "vigil_investigate.cli.main:app"
+soc = "vigil_investigate.cli.main:app"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "import-linter>=2", "pypdf>=6,<7", "httpx>=0.28,<1"]
 
 [tool.hatch.version]
-path = "soc_agent/__init__.py"
+path = "vigil_investigate/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["soc_agent"]
+packages = ["vigil_investigate"]
 
 [tool.ruff]
 target-version = "py312"
@@ -48,25 +49,25 @@ extend-exclude = ["docs"]  # los bloques de código de los documentos son ilustr
 
 # Regla de dependencias del diseño técnico §3.
 [tool.importlinter]
-root_package = "soc_agent"
+root_package = "vigil_investigate"
 
 [[tool.importlinter.contracts]]
 name = "domain no importa nada interno"
 type = "forbidden"
-source_modules = ["soc_agent.domain"]
+source_modules = ["vigil_investigate.domain"]
 forbidden_modules = [
-    "soc_agent.cli", "soc_agent.api", "soc_agent.app", "soc_agent.core", "soc_agent.llm",
-    "soc_agent.tools", "soc_agent.playbooks", "soc_agent.evidence", "soc_agent.reporting",
-    "soc_agent.storage",
+    "vigil_investigate.cli", "vigil_investigate.api", "vigil_investigate.app", "vigil_investigate.core", "vigil_investigate.llm",
+    "vigil_investigate.tools", "vigil_investigate.playbooks", "vigil_investigate.evidence", "vigil_investigate.reporting",
+    "vigil_investigate.storage",
 ]
 
 [[tool.importlinter.contracts]]
 name = "cli y api solo llaman a app (y usan los modelos de domain)"
 type = "forbidden"
-source_modules = ["soc_agent.cli", "soc_agent.api"]
+source_modules = ["vigil_investigate.cli", "vigil_investigate.api"]
 forbidden_modules = [
-    "soc_agent.core", "soc_agent.llm", "soc_agent.tools", "soc_agent.playbooks",
-    "soc_agent.evidence", "soc_agent.reporting", "soc_agent.storage",
+    "vigil_investigate.core", "vigil_investigate.llm", "vigil_investigate.tools", "vigil_investigate.playbooks",
+    "vigil_investigate.evidence", "vigil_investigate.reporting", "vigil_investigate.storage",
 ]
 # Solo se prohíbe el import directo: cli → app → storage es justo la cadena del diseño.
 allow_indirect_imports = true
@@ -74,12 +75,12 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "las herramientas no conocen al LLM"
 type = "forbidden"
-source_modules = ["soc_agent.tools"]
-forbidden_modules = ["soc_agent.llm"]
+source_modules = ["vigil_investigate.tools"]
+forbidden_modules = ["vigil_investigate.llm"]
 
 [tool.alembic]
 # Formato paquete:directorio, para que funcione también con el paquete instalado.
-script_location = "soc_agent.storage:migrations"
+script_location = "vigil_investigate.storage:migrations"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

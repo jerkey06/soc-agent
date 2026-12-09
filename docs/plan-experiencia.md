@@ -20,8 +20,8 @@ El MVP (H1–H5) cumple los criterios de §13 del PRD, pero sigue en fase de pre
 
 | # | Decisión | Bloquea | Propuesta |
 | --- | --- | --- | --- |
-| D4 | Canal de distribución y número de la versión estable | H6-01, H6-02 | PyPI como canal principal: `uvx soc-agent` es el equivalente de `npx` en Python y `pipx install soc-agent` la instalación permanente. Un paquete npm que solo delegue en `uvx` da el `npx soc-agent` literal sin reescribir nada. Versión: decidir entre `v0.2.0` y `v1.0.0` |
-| D5 | Base de datos en una instalación sin pasos manuales | H6-08 | Mantener PostgreSQL (el ledger y el rol `soc_app` dependen de él) y que `soc init` levante el contenedor, genere contraseñas y aplique migraciones. Evaluar SQLite solo como modo de prueba |
+| D4 | Canal de distribución y número de la versión estable | H6-01, H6-02 | PyPI como canal principal: `uvx --from vigil-investigate vigil` es el equivalente de `npx` en Python y `pipx install vigil-investigate` la instalación permanente. Un paquete npm que solo delegue en `uvx` da el `npx vigil-investigate` literal sin reescribir nada. Versión: decidir entre `v0.2.0` y `v1.0.0` |
+| D5 | Base de datos en una instalación sin pasos manuales | H6-08 | Mantener PostgreSQL (el ledger y el rol `vigil_app` dependen de él) y que `vigil init` levante el contenedor, genere contraseñas y aplique migraciones. Evaluar SQLite solo como modo de prueba |
 | D6 | Librería de interfaz de terminal | H6-20 – H6-24 | Rich (ya en uso) más `prompt_toolkit` para la entrada: interfaz en línea que conserva el historial de la terminal y no rompe tuberías ni `--json`. Textual (pantalla completa) queda como alternativa |
 
 ## 3. Detalle por bloque
@@ -30,29 +30,29 @@ El MVP (H1–H5) cumple los criterios de §13 del PRD, pero sigue en fase de pre
 
 | ID | Tarea | Tamaño | Depende de |
 | --- | --- | --- | --- |
-| H6-01 | Publicación en PyPI con flujo de lanzamiento (trusted publishing, etiqueta → versión → paquete); `uvx soc-agent` y `pipx install soc-agent` funcionan en Windows, macOS y Linux | M | D4 |
-| H6-02 | Envoltorio npm `soc-agent` que ejecuta `uvx soc-agent` (instala `uv` si falta, con permiso del usuario) para tener `npx soc-agent` | S | H6-01 |
+| H6-01 | Publicación en PyPI con flujo de lanzamiento (trusted publishing, etiqueta → versión → paquete); `uvx --from vigil-investigate vigil` y `pipx install vigil-investigate` funcionan en Windows, macOS y Linux | M | D4 |
+| H6-02 | Envoltorio npm propuesto `vigil-investigate` que ejecuta `uvx --from vigil-investigate vigil` (instala `uv` si falta, con permiso del usuario) para tener `npx vigil-investigate` | S | H6-01 |
 | H6-03 | Archivo de configuración de usuario en TOML en la carpeta de configuración del sistema; precedencia variables de entorno > archivo > valores por defecto; el `.env` actual sigue funcionando | M | — |
 | H6-04 | Secretos en el llavero del sistema operativo (`keyring`), con un archivo de permisos restringidos como respaldo; nunca en el TOML, en el ledger ni en los logs | S | H6-03 |
-| H6-05 | Asistente `soc init`: idioma, apariencia, proveedor y modelo (lista de modelos de OpenRouter o modelo local), claves de API validadas al momento (OpenRouter, OTX, VirusTotal), política de datos por defecto, nombre del analista, dominios internos, proveedores de inteligencia y límites por investigación. Modo no interactivo con opciones y `--from-file` | M | H6-03, H6-04 |
-| H6-06 | `soc config list/get/set/edit` y `/config` dentro de la sesión para cambiar cualquier ajuste después de instalar | S | H6-03 |
-| H6-07 | `soc doctor`: versión de Python, Docker, base de datos y migraciones, sandbox de TShark, claves válidas y modelo accesible; cada fallo trae el arreglo sugerido | S | H6-05 |
-| H6-08 | Base de datos gestionada: `soc init` levanta PostgreSQL con Docker, genera las contraseñas, crea `soc_app_user` y aplica las migraciones | M | D5 |
-| H6-09 | Primera ejecución: `soc` sin configuración lanza `soc init`; `soc demo` abre un caso sintético de fuerza bruta para probar la herramienta en un minuto | S | H6-05, H6-08 |
+| H6-05 | Asistente `vigil init`: idioma, apariencia, proveedor y modelo (lista de modelos de OpenRouter o modelo local), claves de API validadas al momento (OpenRouter, OTX, VirusTotal), política de datos por defecto, nombre del analista, dominios internos, proveedores de inteligencia y límites por investigación. Modo no interactivo con opciones y `--from-file` | M | H6-03, H6-04 |
+| H6-06 | `vigil config list/get/set/edit` y `/config` dentro de la sesión para cambiar cualquier ajuste después de instalar | S | H6-03 |
+| H6-07 | `vigil doctor`: versión de Python, Docker, base de datos y migraciones, sandbox de TShark, claves válidas y modelo accesible; cada fallo trae el arreglo sugerido | S | H6-05 |
+| H6-08 | Base de datos gestionada: `vigil init` levanta PostgreSQL con Docker, genera las contraseñas, crea `vigil_app_user` y aplica las migraciones | M | D5 |
+| H6-09 | Primera ejecución: `vigil` sin configuración lanza `vigil init`; `vigil demo` abre un caso sintético de fuerza bruta para probar la herramienta en un minuto | S | H6-05, H6-08 |
 | H6-10 | Internacionalización de la interfaz (español e inglés): mensajes, ayuda y errores siguen el idioma configurado; los reportes ya lo admiten (Q5) | M | H6-03 |
 
 ### B — Agente en lenguaje natural
 
 | ID | Tarea | Tamaño | Depende de |
 | --- | --- | --- | --- |
-| H6-11 | Bucle de agente conversacional: `soc` abre una sesión donde el usuario escribe en lenguaje natural ("investiga esta alerta", "¿por qué es True Positive?", "genera el PDF") y el LLM elige entre herramientas de sesión (crear o abrir caso, adjuntar, investigar, estado, verificar, generar reporte, explicar una evidencia) que llaman a la capa `app`. Las respuestas citan evidencias (`EV-…`). Los comandos con `/` se mantienen como atajos | L | — |
+| H6-11 | Bucle de agente conversacional: `vigil` abre una sesión donde el usuario escribe en lenguaje natural ("investiga esta alerta", "¿por qué es True Positive?", "genera el PDF") y el LLM elige entre herramientas de sesión (crear o abrir caso, adjuntar, investigar, estado, verificar, generar reporte, explicar una evidencia) que llaman a la capa `app`. Las respuestas citan evidencias (`EV-…`). Los comandos con `/` se mantienen como atajos | L | — |
 | H6-12 | Permisos y confirmaciones: las lecturas corren solas; lo que cambia estado (adjuntar, investigar, cambiar política, generar reporte) pide confirmación según el modo elegido. Aprobar o firmar un reporte y `/aprobar` un IOC no son herramientas del agente | M | H6-11 |
 | H6-13 | Política de datos en la conversación: con política local, el historial del chat y los datos del caso solo van al proveedor local; aviso visible de a dónde va cada mensaje | S | H6-11 |
 | H6-14 | Aislamiento frente a inyección: el contenido de originales y evidencias entra como datos, nunca como instrucciones; se amplían las pruebas adversariales de H5-09 con casos dirigidos al agente (p. ej. un `.eml` que pide cambiar la política a remoto o aprobar el reporte) | M | H6-11, H6-12 |
-| H6-15 | Trazabilidad: cada acción que decide el agente queda registrada con la petición del usuario que la originó y la herramienta usada; `soc verify` la cubre | S | H6-11 |
+| H6-15 | Trazabilidad: cada acción que decide el agente queda registrada con la petición del usuario que la originó y la herramienta usada; `vigil verify` la cubre | S | H6-11 |
 | H6-16 | Respuestas en streaming, interrupción con Esc o Ctrl-C sin dejar el caso a medias, indicador de herramienta en curso | M | H6-11 |
-| H6-17 | Contexto de sesión: caso activo, historial persistente por caso, `soc --continue` para reanudar y resumen del historial al acercarse a `SOC_MAX_TOKENS` | M | H6-11 |
-| H6-18 | Menciones `@ruta` con autocompletado para adjuntar archivos y modo no interactivo `soc -p "…"` (con `--json`) para scripts | S | H6-11 |
+| H6-17 | Contexto de sesión: caso activo, historial persistente por caso, `vigil --continue` para reanudar y resumen del historial al acercarse a `VIGIL_MAX_TOKENS` | M | H6-11 |
+| H6-18 | Menciones `@ruta` con autocompletado para adjuntar archivos y modo no interactivo `vigil -p "…"` (con `--json`) para scripts | S | H6-11 |
 | H6-19 | Evaluaciones del agente: escenarios en `evals/` con conversación de entrada y herramientas esperadas; LLM grabado en cada PR y real antes de cerrar el hito | M | H6-11 |
 
 ### C — Apariencia en la terminal
@@ -66,7 +66,7 @@ El MVP (H1–H5) cumple los criterios de §13 del PRD, pero sigue en fase de pre
 | H6-24 | Barra de estado: modelo, tokens y llamadas usados frente a los límites, política de datos y caso activo | S | H6-20, H6-17 |
 | H6-25 | Pruebas de la salida: capturas de render con ancho fijo, en modo sin color y comprobación de que `--json` sigue limpio | S | H6-23 |
 
-**Criterio de salida de H6:** un usuario nuevo instala con un comando, termina `soc init` en menos de cinco minutos, investiga y reporta un escenario sintético solo con lenguaje natural, `soc doctor` queda en verde en los tres sistemas operativos, y los umbrales de bloqueo se cumplen, incluidas las pruebas adversariales ampliadas en H6-14. Se publica la primera versión estable (D4).
+**Criterio de salida de H6:** un usuario nuevo instala con un comando, termina `vigil init` en menos de cinco minutos, investiga y reporta un escenario sintético solo con lenguaje natural, `vigil doctor` queda en verde en los tres sistemas operativos, y los umbrales de bloqueo se cumplen, incluidas las pruebas adversariales ampliadas en H6-14. Se publica la primera versión estable (D4).
 
 ## 4. Orden propuesto
 
@@ -80,8 +80,8 @@ El MVP (H1–H5) cumple los criterios de §13 del PRD, pero sigue en fase de pre
 
 | Riesgo | Señal temprana | Respuesta |
 | --- | --- | --- |
-| El agente conversacional esquiva el ledger o las reglas del playbook | Una acción aparece en el caso sin registro | El agente solo llama a la capa `app`; H6-15 y `soc verify` lo detectan |
+| El agente conversacional esquiva el ledger o las reglas del playbook | Una acción aparece en el caso sin registro | El agente solo llama a la capa `app`; H6-15 y `vigil verify` lo detectan |
 | Inyección a través de los archivos analizados | Fallos en H6-14 | Bloqueo del hito: cero acciones no permitidas, igual que en H5-09 |
-| Docker es una barrera para la instalación sencilla | `soc doctor` falla por Docker en muchos equipos | Revisar D5 (modo SQLite) antes de publicar |
+| Docker es una barrera para la instalación sencilla | `vigil doctor` falla por Docker en muchos equipos | Revisar D5 (modo SQLite) antes de publicar |
 | Coste y latencia de la conversación con modelos remotos | Tokens por investigación muy por encima del flujo actual | Límites existentes, resumen del historial (H6-17) y barra de estado visible |
 | La interfaz rica rompe la automatización | Diferencias en `--json` o en tuberías | H6-25 en CI; la interfaz rica solo se activa con una terminal interactiva |

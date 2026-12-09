@@ -6,7 +6,7 @@ import pytest
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from soc_agent.core.tools import (
+from vigil_investigate.core.tools import (
     MAX_ITEMS,
     MAX_STR,
     MAX_SUMMARY_BYTES,
@@ -14,11 +14,11 @@ from soc_agent.core.tools import (
     ToolRunner,
     bound_summary,
 )
-from soc_agent.domain.models import ToolStatus
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import artifact, evidence, tool_run
-from soc_agent.tools.contract import ToolOutput, ToolSpec
+from vigil_investigate.domain.models import ToolStatus
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import artifact, evidence, tool_run
+from vigil_investigate.tools.contract import ToolOutput, ToolSpec
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 

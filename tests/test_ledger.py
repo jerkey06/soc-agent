@@ -4,7 +4,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import ProgrammingError
 
-from soc_agent.evidence import ledger
+from vigil_investigate.evidence import ledger
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 T0 = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
@@ -95,7 +95,7 @@ def test_append_requires_existing_case(conn):
 
 
 def test_app_role_can_append(conn):
-    conn.execute(sa.text("SET LOCAL ROLE soc_app"))
+    conn.execute(sa.text("SET LOCAL ROLE vigil_app"))
     ledger.append(conn, CASE_ID, "artifact_added", {"artifact_id": "ART-1"})
     assert ledger.verify_chain(ledger.entries(conn, CASE_ID)) == []
 
@@ -111,6 +111,6 @@ def test_app_role_can_append(conn):
 )
 def test_app_role_cannot_rewrite_history(conn, statement):
     ledger.append(conn, CASE_ID, "artifact_added", {"artifact_id": "ART-1"})
-    conn.execute(sa.text("SET LOCAL ROLE soc_app"))
+    conn.execute(sa.text("SET LOCAL ROLE vigil_app"))
     with pytest.raises(ProgrammingError, match="permission denied"):
         conn.execute(sa.text(statement))

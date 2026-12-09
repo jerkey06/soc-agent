@@ -5,22 +5,22 @@ from datetime import UTC, datetime
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.app.cases import add_artifact, assess_case, execute_playbook, review_claim
-from soc_agent.app.reports import (
+from vigil_investigate.app.cases import add_artifact, assess_case, execute_playbook, review_claim
+from vigil_investigate.app.reports import (
     build_incident_report,
     export_incident_report_json,
     validate_incident_report,
 )
-from soc_agent.core import states
-from soc_agent.core.ingest import ingest
-from soc_agent.domain.assessment import AssessmentFacts, ObservedImpact
-from soc_agent.domain.models import InvestigationState as State
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.reporting.models import AttackMapping, IncidentReport, Indicator
-from soc_agent.reporting.validation import ReportValidationError, validate_report
-from soc_agent.storage.tables import alert
-from soc_agent.storage.tables import evidence as evidence_table
+from vigil_investigate.core import states
+from vigil_investigate.core.ingest import ingest
+from vigil_investigate.domain.assessment import AssessmentFacts, ObservedImpact
+from vigil_investigate.domain.models import InvestigationState as State
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.reporting.models import AttackMapping, IncidentReport, Indicator
+from vigil_investigate.reporting.validation import ReportValidationError, validate_report
+from vigil_investigate.storage.tables import alert
+from vigil_investigate.storage.tables import evidence as evidence_table
 
 CASE = "INC-TEST-1"
 NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)

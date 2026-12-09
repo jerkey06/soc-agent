@@ -1,4 +1,4 @@
-"""`soc reputation <ioc>` (H3-07), con proveedores falsos y sin red."""
+"""`vigil reputation <ioc>` (H3-07), con proveedores falsos y sin red."""
 
 import json
 from contextlib import contextmanager
@@ -8,12 +8,12 @@ import pytest
 import sqlalchemy as sa
 from typer.testing import CliRunner
 
-from soc_agent.app import intel as intel_app
-from soc_agent.app import workspace
-from soc_agent.cli import main as cli_main
-from soc_agent.cli.main import app
-from soc_agent.domain.intel import IntelStatus, ProviderVerdict, aggregate
-from soc_agent.storage.tables import intel_result
+from vigil_investigate.app import intel as intel_app
+from vigil_investigate.app import workspace
+from vigil_investigate.cli import main as cli_main
+from vigil_investigate.cli.main import app
+from vigil_investigate.domain.intel import IntelStatus, ProviderVerdict, aggregate
+from vigil_investigate.storage.tables import intel_result
 
 runner = CliRunner()
 IP = "9.9.9.9"  # global; los proveedores son falsos y no se consulta de verdad
@@ -54,8 +54,8 @@ def test_refuses_before_any_query(text, message):
 
 
 def test_needs_providers(monkeypatch):
-    monkeypatch.delenv("SOC_INTEL_PROVIDERS", raising=False)
-    with pytest.raises(ValueError, match="SOC_INTEL_PROVIDERS"):
+    monkeypatch.delenv("VIGIL_INTEL_PROVIDERS", raising=False)
+    with pytest.raises(ValueError, match="VIGIL_INTEL_PROVIDERS"):
         intel_app.check_reputation(None, IP)
 
 

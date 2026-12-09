@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 
-from soc_agent.storage.tables import investigation
+from vigil_investigate.storage.tables import investigation
 
 CASE_ID = "INC-TEST-1"
 
@@ -18,7 +18,7 @@ CASE_ID = "INC-TEST-1"
 @pytest.fixture(autouse=True)
 def _no_user_config(tmp_path, monkeypatch):
     """Las pruebas nunca leen el config.toml real de quien las ejecuta."""
-    monkeypatch.setenv("SOC_CONFIG_FILE", str(tmp_path / "sin-config.toml"))
+    monkeypatch.setenv("VIGIL_CONFIG_FILE", str(tmp_path / "sin-config.toml"))
 
 
 class MemoryKeyring(keyring.backend.KeyringBackend):
@@ -42,7 +42,7 @@ class MemoryKeyring(keyring.backend.KeyringBackend):
 @pytest.fixture(autouse=True)
 def memory_keyring(monkeypatch):
     """Ni el llavero real de quien ejecuta las pruebas ni secretos cargados de otra prueba."""
-    from soc_agent.app import keychain
+    from vigil_investigate.app import keychain
 
     previous = keyring.get_keyring()
     ring = MemoryKeyring()
@@ -54,9 +54,9 @@ def memory_keyring(monkeypatch):
 
 @pytest.fixture(scope="session")
 def engine():
-    url = os.environ.get("SOC_DATABASE_URL")
+    url = os.environ.get("VIGIL_DATABASE_URL")
     if not url:
-        pytest.skip("requiere PostgreSQL (SOC_DATABASE_URL)")
+        pytest.skip("requiere PostgreSQL (VIGIL_DATABASE_URL)")
     command.upgrade(Config(toml_file=str(Path(__file__).parents[1] / "pyproject.toml")), "head")
     eng = sa.create_engine(url)
     yield eng

@@ -19,6 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from vigil_investigate.settings import get_env
+
 _CHUNK = 1024 * 1024
 _DUMP = "database.dump"
 _MANIFEST = "manifest.json"
@@ -51,16 +53,16 @@ def _connection_options(url: str) -> dict:
     try:
         database = make_url(url)
     except (ArgumentError, ValueError):
-        raise BackupError("SOC_DATABASE_URL no tiene un formato válido") from None
+        raise BackupError("VIGIL_DATABASE_URL no tiene un formato válido") from None
     options = database.translate_connect_args(username="user", database="dbname")
     if database.get_backend_name() != "postgresql" or not options.get("dbname"):
-        raise BackupError("SOC_DATABASE_URL debe indicar una base de PostgreSQL")
+        raise BackupError("VIGIL_DATABASE_URL debe indicar una base de PostgreSQL")
     if (
         options.keys() & database.query.keys()
         or "sslpassword" in database.query
         or any(not isinstance(value, str) for value in database.query.values())
     ):
-        raise BackupError("Parámetros de conexión duplicados o no admitidos en SOC_DATABASE_URL")
+        raise BackupError("Parámetros de conexión duplicados o no admitidos en VIGIL_DATABASE_URL")
     return options | dict(database.query)
 
 
@@ -70,7 +72,7 @@ def _pg(program: str, options: dict, args: list[str], data: BinaryIO) -> None:
         raise BackupError(f"Instala el cliente PostgreSQL que incluye {program} y agrégalo a PATH")
     public_options = {key: value for key, value in options.items() if key != "password"}
     env = os.environ.copy()
-    env.pop("SOC_DATABASE_URL", None)
+    env.pop("VIGIL_DATABASE_URL", None)
     if "password" in options:
         env["PGPASSWORD"] = options["password"]
     io = {"stdout": data} if program == "pg_dump" else {"stdin": data}
@@ -136,7 +138,7 @@ def _new_directory(path: Path) -> Iterator[Path]:
         yield path
     except BaseException:
         if path.resolve() == path:
-            with TemporaryDirectory(prefix=".soc-backup-", dir=path.parent) as scratch:
+            with TemporaryDirectory(prefix=".vigil-backup-", dir=path.parent) as scratch:
                 path.rename(Path(scratch) / "incomplete")
         raise
 
@@ -195,7 +197,7 @@ def restore(url: str, bundle: Path, artifact_dir: Path) -> Manifest:
         if not conn.execute("SELECT pg_try_advisory_lock(733013)").fetchone()[0]:
             raise BackupError("Ya hay una restauración en curso para esta base")
         _check_empty(conn)
-        with TemporaryDirectory(prefix=".soc-restore-", dir=destination.parent) as scratch:
+        with TemporaryDirectory(prefix=".vigil-restore-", dir=destination.parent) as scratch:
             dump = Path(scratch) / _DUMP
             _copy_verified(bundle, Path(_DUMP), dump, manifest.database)
             with _new_directory(destination):
@@ -222,10 +224,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("bundle", type=Path, help="Directorio del respaldo")
     args = parser.parse_args(argv)
     try:
-        url = os.environ.get("SOC_DATABASE_URL")
-        root = os.environ.get("SOC_ARTIFACT_DIR")
+        url = get_env("VIGIL_DATABASE_URL")
+        root = get_env("VIGIL_ARTIFACT_DIR")
         if not url or not root:
-            raise BackupError("Define SOC_DATABASE_URL y SOC_ARTIFACT_DIR")
+            raise BackupError("Define VIGIL_DATABASE_URL y VIGIL_ARTIFACT_DIR")
         result = (
             backup(url, Path(root), args.bundle)
             if args.operation == "backup"

@@ -3,13 +3,13 @@
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.app.cases import add_artifact, execute_playbook
-from soc_agent.core.ingest import ingest
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.playbooks import builtin_definition
-from soc_agent.playbooks.schema import StepRef, load_playbook
-from soc_agent.storage.tables import evidence
+from vigil_investigate.app.cases import add_artifact, execute_playbook
+from vigil_investigate.core.ingest import ingest
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.playbooks import builtin_definition
+from vigil_investigate.playbooks.schema import StepRef, load_playbook
+from vigil_investigate.storage.tables import evidence
 
 CASE = "INC-TEST-1"
 FACTS = {

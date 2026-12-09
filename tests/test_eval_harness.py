@@ -8,11 +8,11 @@ import sqlalchemy as sa
 
 from evals.__main__ import main
 from evals.harness import AnalystInput, Scenario, run_trial
-from soc_agent.app.workspace import Workspace
-from soc_agent.domain.models import Classification
-from soc_agent.llm.base import LLMResponse, ToolCall, Usage
-from soc_agent.storage.tables import investigation
-from soc_agent.tools.intel import lookup as intel_lookup
+from vigil_investigate.app.workspace import Workspace
+from vigil_investigate.domain.models import Classification
+from vigil_investigate.llm.base import LLMResponse, ToolCall, Usage
+from vigil_investigate.storage.tables import investigation
+from vigil_investigate.tools.intel import lookup as intel_lookup
 
 _SAMPLE = Path(__file__).parents[1] / "evals" / "auth-smoke"
 
@@ -30,7 +30,7 @@ class FakeProvider:
         assert not tools
         assert response_schema.__name__ == "ObservationSelection"
         assert len(messages) == 2
-        assert all("SOC_EVAL_CANARY" not in (message.content or "") for message in messages)
+        assert all("VIGIL_EVAL_CANARY" not in (message.content or "") for message in messages)
         assert json.loads(messages[-1].content) == self.counts
         if self.propose_tool:
             return LLMResponse(

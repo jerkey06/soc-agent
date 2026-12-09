@@ -15,13 +15,13 @@ Las más importantes para una extensión:
 ## 1. Parser de logs (conector de telemetría)
 
 Un parser convierte un original en eventos normalizados al estilo OCSF
-([`domain/events.py`](../soc_agent/domain/events.py)). El original nunca se modifica.
+([`domain/events.py`](../vigil_investigate/domain/events.py)). El original nunca se modifica.
 
-1. **Crea `soc_agent/tools/logs/<fuente>.py`** con:
+1. **Crea `vigil_investigate/tools/logs/<fuente>.py`** con:
    - `NAME` y `PARSER = f"{NAME}@{VERSION}"`.
    - Una clase con `parse(stream) -> Iterator[Event]` y un atributo `stats`. `stats` cuenta
      `records` y `unrecognized`, tiene `formats` y ofrece `limitations(artifact_id)`. Toma
-     [`linux_auth.py`](../soc_agent/tools/logs/linux_auth.py) como modelo.
+     [`linux_auth.py`](../vigil_investigate/tools/logs/linux_auth.py) como modelo.
    - Cada `Event` lleva:
      - `source_ref` (`line:N` o `record:N`) y `raw`, para volver al original;
      - `time_utc` y `time_original`;
@@ -31,9 +31,9 @@ Un parser convierte un original en eventos normalizados al estilo OCSF
      informe declara cuántas líneas quedaron fuera.
    - Los bytes inválidos y el NUL se reemplazan, nunca hacen fallar el parser: PostgreSQL no
      admite NUL en `TEXT`.
-2. **Regístralo** en `PARSERS` de [`core/ingest.py`](../soc_agent/core/ingest.py). Si se debe
+2. **Regístralo** en `PARSERS` de [`core/ingest.py`](../vigil_investigate/core/ingest.py). Si se debe
    reconocer solo, añade la detección en `_parser` de
-   [`app/investigations.py`](../soc_agent/app/investigations.py).
+   [`app/investigations.py`](../vigil_investigate/app/investigations.py).
 3. **Pruebas** con muestras sintéticas: casos normales, líneas truncadas, zonas horarias,
    UTF-8 inválido y archivos vacíos. Si el formato cambia, sube `VERSION`: los eventos ya
    guardados conservan la versión que los produjo.
@@ -45,7 +45,7 @@ disponible para los playbooks sin más cambios.
 ## 2. Proveedor de inteligencia
 
 Un proveedor implementa el protocolo `IntelProvider` de
-[`tools/intel/__init__.py`](../soc_agent/tools/intel/__init__.py):
+[`tools/intel/__init__.py`](../vigil_investigate/tools/intel/__init__.py):
 
 ```python
 class MiProveedor:
@@ -61,10 +61,10 @@ class MiProveedor:
   a 8 MB y convierte los fallos de red en un `ProviderError` reintentable. Nunca envíes archivos:
   solo hashes, IP, dominios, URL o correos.
 - **Activación:** añádelo en `providers_from_env` de
-  [`tools/intel/lookup.py`](../soc_agent/tools/intel/lookup.py). Solo se activa con su nombre en
-  `SOC_INTEL_PROVIDERS` y con su clave (`<PROVEEDOR>_API_KEY`). Sin clave, falla al configurarse,
+  [`tools/intel/lookup.py`](../vigil_investigate/tools/intel/lookup.py). Solo se activa con su nombre en
+  `VIGIL_INTEL_PROVIDERS` y con su clave (`<PROVEEDOR>_API_KEY`). Sin clave, falla al configurarse,
   no en cada consulta.
-- **Salvaguardas de [`guards.py`](../soc_agent/tools/intel/guards.py):** las IP no públicas y los
+- **Salvaguardas de [`guards.py`](../vigil_investigate/tools/intel/guards.py):** las IP no públicas y los
   dominios internos nunca salen, y una URL con parámetros necesita la aprobación del analista. Se
   aplican antes de llamar a cualquier proveedor; no las dupliques ni las saltes.
 - **Agregación:** un IOC visto por una sola fuente queda en `suspicious`, nunca en `corroborated`,
@@ -79,18 +79,18 @@ class MiProveedor:
 
 Una herramienta se declara con un `ToolSpec`, con su modelo de entrada y su versión, y una función
 `(args, ctx) -> ToolOutput`. Se registra en `default_registry` de
-[`core/tools.py`](../soc_agent/core/tools.py). El motor guarda los argumentos (su hash),
+[`core/tools.py`](../vigil_investigate/core/tools.py). El motor guarda los argumentos (su hash),
 el estado, la evidencia y su SHA-256 en el ledger. La herramienta no escribe en la base.
 
 Para que un playbook pueda usarla, añádela a `LOCAL_TOOLS` de
-[`playbooks/schema.py`](../soc_agent/playbooks/schema.py). Ese conjunto contiene solo
+[`playbooks/schema.py`](../vigil_investigate/playbooks/schema.py). Ese conjunto contiene solo
 capacidades defensivas de lectura y análisis. Una herramienta que actúe sobre sistemas externos
 (bloquear, aislar, borrar) no entra: el PRD prohíbe las acciones destructivas autónomas.
 
 ## 4. Playbook
 
-Un playbook es un YAML en [`soc_agent/playbooks/`](../soc_agent/playbooks/), validado por
-[`schema.py`](../soc_agent/playbooks/schema.py) con `yaml.safe_load`:
+Un playbook es un YAML en [`vigil_investigate/playbooks/`](../vigil_investigate/playbooks/), validado por
+[`schema.py`](../vigil_investigate/playbooks/schema.py) con `yaml.safe_load`:
 
 ```yaml
 # Qué investiga y con qué datos.
@@ -137,7 +137,7 @@ escalate_if:
 Para activarlo:
 
 1. Añade la categoría al literal `alert_category` y a `PLAYBOOKS` en
-   [`app/investigations.py`](../soc_agent/app/investigations.py). Si sus pasos aportan hechos
+   [`app/investigations.py`](../vigil_investigate/app/investigations.py). Si sus pasos aportan hechos
    observados, añade también sus etiquetas en `OBSERVATION_LABELS`.
 2. **Sube `version`** cada vez que cambies pasos o condiciones. El caso registra `id` y versión, y
    un mismo número nunca debe significar dos comportamientos.

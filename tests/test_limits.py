@@ -4,23 +4,23 @@ import pytest
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from soc_agent.core import states
-from soc_agent.core.limits import (
+from vigil_investigate.core import states
+from vigil_investigate.core.limits import (
     CaseUsage,
     LimitExceeded,
     Limits,
     exceeded,
     usage_from_entries,
 )
-from soc_agent.core.model_calls import call_model
-from soc_agent.core.tools import ToolRegistry, ToolRunner
-from soc_agent.domain.models import InvestigationState as S
-from soc_agent.domain.models import LedgerEntry, ToolStatus
-from soc_agent.evidence import ledger
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.llm.base import LLMError, LLMResponse, Message, Usage
-from soc_agent.storage.tables import tool_run
-from soc_agent.tools.contract import ToolOutput, ToolSpec
+from vigil_investigate.core.model_calls import call_model
+from vigil_investigate.core.tools import ToolRegistry, ToolRunner
+from vigil_investigate.domain.models import InvestigationState as S
+from vigil_investigate.domain.models import LedgerEntry, ToolStatus
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.llm.base import LLMError, LLMResponse, Message, Usage
+from vigil_investigate.storage.tables import tool_run
+from vigil_investigate.tools.contract import ToolOutput, ToolSpec
 
 SHA = "0" * 64
 
@@ -67,19 +67,19 @@ def _entry(entry_type, **content):
 
 
 def test_defaults_are_the_design_values(monkeypatch):
-    monkeypatch.delenv("SOC_MAX_TOOL_CALLS", raising=False)
-    monkeypatch.delenv("SOC_MAX_TOKENS", raising=False)
+    monkeypatch.delenv("VIGIL_MAX_TOOL_CALLS", raising=False)
+    monkeypatch.delenv("VIGIL_MAX_TOKENS", raising=False)
     assert Limits.from_env() == Limits(max_tool_calls=30, max_tokens=200_000)
 
 
 def test_limits_from_env(monkeypatch):
-    monkeypatch.setenv("SOC_MAX_TOOL_CALLS", "5")
-    monkeypatch.setenv("SOC_MAX_TOKENS", "1000")
+    monkeypatch.setenv("VIGIL_MAX_TOOL_CALLS", "5")
+    monkeypatch.setenv("VIGIL_MAX_TOKENS", "1000")
     assert Limits.from_env() == Limits(max_tool_calls=5, max_tokens=1000)
-    monkeypatch.setenv("SOC_MAX_TOKENS", "mucho")
-    with pytest.raises(ValueError, match="SOC_MAX_TOKENS"):
+    monkeypatch.setenv("VIGIL_MAX_TOKENS", "mucho")
+    with pytest.raises(ValueError, match="VIGIL_MAX_TOKENS"):
         Limits.from_env()
-    monkeypatch.setenv("SOC_MAX_TOKENS", "0")
+    monkeypatch.setenv("VIGIL_MAX_TOKENS", "0")
     with pytest.raises(ValidationError):
         Limits.from_env()
 

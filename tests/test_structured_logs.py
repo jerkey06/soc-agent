@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from soc_agent.app.investigations import _parser
-from soc_agent.domain.events import AuthActivity, OcsfClass, OcsfStatus, TzSource
-from soc_agent.tools.logs import records, structured, web_access
+from vigil_investigate.app.investigations import _parser
+from vigil_investigate.domain.events import AuthActivity, OcsfClass, OcsfStatus, TzSource
+from vigil_investigate.tools.logs import records, structured, web_access
 
 _COMMON = b'192.0.2.10 - ana [08/Dec/2026:06:00:00 -0600] "GET /estado HTTP/1.1" 200 42'
 _COMBINED = (

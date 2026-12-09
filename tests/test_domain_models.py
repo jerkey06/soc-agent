@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from soc_agent.domain.models import Investigation, InvestigationState, LedgerEntry
+from vigil_investigate.domain.models import Investigation, InvestigationState, LedgerEntry
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 HASH = "a" * 64

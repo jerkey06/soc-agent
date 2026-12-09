@@ -7,13 +7,13 @@ import pytest
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict
 
-from soc_agent import observability
-from soc_agent.core.tools import ToolRegistry, ToolRunner, default_registry
-from soc_agent.domain.models import ToolStatus
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.observability import log_context, redact, secrets_from_env
-from soc_agent.storage.tables import artifact
-from soc_agent.tools.contract import ToolSpec
+from vigil_investigate import observability
+from vigil_investigate.core.tools import ToolRegistry, ToolRunner, default_registry
+from vigil_investigate.domain.models import ToolStatus
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.observability import log_context, redact, secrets_from_env
+from vigil_investigate.storage.tables import artifact
+from vigil_investigate.tools.contract import ToolSpec
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 SHA = "a" * 64
@@ -22,9 +22,9 @@ SHA = "a" * 64
 @pytest.fixture
 def logs(monkeypatch):
     """Handler JSON sobre un buffer; devuelve una función que lee las líneas emitidas."""
-    monkeypatch.setenv("SOC_LOG_LEVEL", "INFO")
-    monkeypatch.delenv("SOC_LOG_FILE", raising=False)
-    monkeypatch.setenv("SOC_APP_PASSWORD", "clave-de-la-app-123")
+    monkeypatch.setenv("VIGIL_LOG_LEVEL", "INFO")
+    monkeypatch.delenv("VIGIL_LOG_FILE", raising=False)
+    monkeypatch.setenv("VIGIL_APP_PASSWORD", "clave-de-la-app-123")
     buf = io.StringIO()
     observability.configure(buf)
     yield lambda: [json.loads(line) for line in buf.getvalue().splitlines()]
@@ -40,7 +40,7 @@ def logs(monkeypatch):
 @pytest.mark.parametrize(
     ("text", "secret"),
     [
-        ("postgresql+psycopg://soc_app_user:s3creta@db:5432/soc", "s3creta"),
+        ("postgresql+psycopg://vigil_app_user:s3creta@db:5432/soc", "s3creta"),
         ("password=hunter2 user=ana", "hunter2"),
         ('{"api_key": "abc123xyz"}', "abc123xyz"),
         ("DB_PASSWORD: 'x9y8z7'", "x9y8z7"),
@@ -80,10 +80,10 @@ def test_redact_keeps_ordinary_text(text):
 
 def test_secrets_from_env():
     env = {
-        "SOC_APP_PASSWORD": "clave-larga",
+        "VIGIL_APP_PASSWORD": "clave-larga",
         "OPENAI_API_KEY": "corta",  # menos de 6 caracteres: daría falsos positivos
-        "SOC_DATABASE_URL": "postgresql://u:clave-url@db/x",
-        "SOC_ARTIFACT_DIR": "/home/soc/artifacts",
+        "VIGIL_DATABASE_URL": "postgresql://u:clave-url@db/x",
+        "VIGIL_ARTIFACT_DIR": "/home/vigil/artifacts",
     }
     assert secrets_from_env(env) == ["clave-larga", "clave-url"]
 
@@ -92,7 +92,7 @@ def test_secrets_from_env():
 
 
 def test_json_line_with_context_extras_and_known_secret(logs):
-    log = logging.getLogger("soc_agent.prueba")
+    log = logging.getLogger("vigil_investigate.prueba")
     with log_context(case_id="INC-00007"), log_context(tool_run_id="TR-1"):
         log.info(
             "conectando con %s",
@@ -104,7 +104,7 @@ def test_json_line_with_context_extras_and_known_secret(logs):
     assert first["msg"] == "conectando con postgresql://u:***@db/x"
     assert (first["case_id"], first["tool_run_id"], first["level"]) == ("INC-00007", "TR-1", "INFO")
     assert first["db_password"] == "***" and first["input_tokens"] == 5
-    assert first["detalle"] == "***"  # valor de SOC_APP_PASSWORD
+    assert first["detalle"] == "***"  # valor de VIGIL_APP_PASSWORD
     assert "case_id" not in second
     datetime.fromisoformat(first["ts"])
 
@@ -113,19 +113,19 @@ def test_exception_text_is_redacted(logs):
     try:
         raise RuntimeError("falló con password=hunter2")
     except RuntimeError:
-        logging.getLogger("soc_agent.prueba").warning("error", exc_info=True)
+        logging.getLogger("vigil_investigate.prueba").warning("error", exc_info=True)
     (line,) = logs()
     assert "RuntimeError" in line["exc"] and "hunter2" not in line["exc"]
 
 
 def test_level_comes_from_env(logs, monkeypatch):
-    monkeypatch.setenv("SOC_LOG_LEVEL", "WARNING")
+    monkeypatch.setenv("VIGIL_LOG_LEVEL", "WARNING")
     buf = io.StringIO()
     observability.configure(buf)
-    logging.getLogger("soc_agent.prueba").info("no se ve")
+    logging.getLogger("vigil_investigate.prueba").info("no se ve")
     assert buf.getvalue() == ""
-    monkeypatch.setenv("SOC_LOG_LEVEL", "MUCHO")
-    with pytest.raises(ValueError, match="SOC_LOG_LEVEL"):
+    monkeypatch.setenv("VIGIL_LOG_LEVEL", "MUCHO")
+    with pytest.raises(ValueError, match="VIGIL_LOG_LEVEL"):
         observability.configure(buf)
 
 
@@ -135,7 +135,7 @@ class _In(BaseModel):
 
 def test_tool_logs_keep_context_in_worker_thread(logs, tmp_path):
     def noisy(args, ctx):
-        logging.getLogger("soc_agent.tools.prueba").info("dentro de la herramienta")
+        logging.getLogger("vigil_investigate.tools.prueba").info("dentro de la herramienta")
         raise ValueError("token=abc123 roto")
 
     spec = ToolSpec(

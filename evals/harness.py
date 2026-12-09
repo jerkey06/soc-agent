@@ -11,23 +11,23 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from sqlalchemy.engine import Connection
 
-from soc_agent.app import cases, investigations, reports, review, verify
-from soc_agent.app.workspace import Workspace
-from soc_agent.core import model_calls, states
-from soc_agent.domain.assessment import AssessmentFacts
-from soc_agent.domain.findings import FindingResult
-from soc_agent.domain.intel import IntelStatus, IntelVerdict, IocKind, ProviderVerdict
-from soc_agent.domain.models import Classification, DataPolicy, LedgerEntry
-from soc_agent.domain.models import InvestigationState as State
-from soc_agent.evidence import ledger
-from soc_agent.evidence.citations import read_citations
-from soc_agent.llm.base import LLMError, LLMProvider, Message
-from soc_agent.playbooks.conditions import MISSING
-from soc_agent.reporting.models import IncidentReport
-from soc_agent.reporting.validation import ReportValidationError
-from soc_agent.tools.intel import ProviderError
-from soc_agent.tools.intel.lookup import LookupOut
-from soc_agent.tools.ioc import Ioc
+from vigil_investigate.app import cases, investigations, reports, review, verify
+from vigil_investigate.app.workspace import Workspace
+from vigil_investigate.core import model_calls, states
+from vigil_investigate.domain.assessment import AssessmentFacts
+from vigil_investigate.domain.findings import FindingResult
+from vigil_investigate.domain.intel import IntelStatus, IntelVerdict, IocKind, ProviderVerdict
+from vigil_investigate.domain.models import Classification, DataPolicy, LedgerEntry
+from vigil_investigate.domain.models import InvestigationState as State
+from vigil_investigate.evidence import ledger
+from vigil_investigate.evidence.citations import read_citations
+from vigil_investigate.llm.base import LLMError, LLMProvider, Message
+from vigil_investigate.playbooks.conditions import MISSING
+from vigil_investigate.reporting.models import IncidentReport
+from vigil_investigate.reporting.validation import ReportValidationError
+from vigil_investigate.tools.intel import ProviderError
+from vigil_investigate.tools.intel.lookup import LookupOut
+from vigil_investigate.tools.ioc import Ioc
 
 _ANALYST = "evaluacion-sintetica"
 

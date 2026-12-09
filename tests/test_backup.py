@@ -11,13 +11,13 @@ from alembic import command
 from alembic.config import Config
 
 from scripts import backup as operations
-from soc_agent.app import cases, reports, review
-from soc_agent.app.verify import verify_case
-from soc_agent.core import states
-from soc_agent.core.ingest import ingest
-from soc_agent.domain.models import InvestigationState as S
-from soc_agent.evidence import signing
-from soc_agent.evidence.store import ArtifactStore
+from vigil_investigate.app import cases, reports, review
+from vigil_investigate.app.verify import verify_case
+from vigil_investigate.core import states
+from vigil_investigate.core.ingest import ingest
+from vigil_investigate.domain.models import InvestigationState as S
+from vigil_investigate.evidence import signing
+from vigil_investigate.evidence.store import ArtifactStore
 
 
 def test_copy_rejects_same_size_corruption(tmp_path):
@@ -68,12 +68,12 @@ def _check_isolated(source_url: str, target_url: str) -> None:
 
 
 def test_backup_round_trip_isolated(tmp_path, monkeypatch):
-    source_url = os.getenv("SOC_BACKUP_TEST_URL")
-    target_url = os.getenv("SOC_RESTORE_TEST_URL")
+    source_url = os.getenv("VIGIL_BACKUP_TEST_URL")
+    target_url = os.getenv("VIGIL_RESTORE_TEST_URL")
     if not source_url or not target_url:
         pytest.skip("requiere dos bases desechables y los clientes PostgreSQL")
     _check_isolated(source_url, target_url)
-    monkeypatch.setenv("SOC_DATABASE_URL", source_url)
+    monkeypatch.setenv("VIGIL_DATABASE_URL", source_url)
     config = Config(toml_file=str(Path(__file__).parents[1] / "pyproject.toml"))
     command.upgrade(config, "head")
 
@@ -84,7 +84,7 @@ def test_backup_round_trip_isolated(tmp_path, monkeypatch):
     restored = tmp_path / "restored"
     key = tmp_path / "review.pem"
     signing.generate(key)
-    monkeypatch.setenv("SOC_SIGNING_KEY", str(key))
+    monkeypatch.setenv("VIGIL_SIGNING_KEY", str(key))
 
     text = b"2026-12-08T12:00:00Z example sshd[1]: Accepted password for ana from 203.0.113.7 port 22 ssh2\n"
     path = tmp_path / "auth.log"
@@ -112,7 +112,7 @@ def test_backup_round_trip_isolated(tmp_path, monkeypatch):
             run_tool(program, options, args, data)
 
         monkeypatch.setattr(operations, "_pg", write_after_snapshot)
-        monkeypatch.setenv("SOC_ARTIFACT_DIR", str(store.root))
+        monkeypatch.setenv("VIGIL_ARTIFACT_DIR", str(store.root))
         assert operations.main(["backup", str(output)]) == 0
         files = [path for path in (output / "artifacts").rglob("*") if path.is_file()]
         (blob,) = files
@@ -120,8 +120,8 @@ def test_backup_round_trip_isolated(tmp_path, monkeypatch):
         assert not (output / key.name).exists()
 
         blob.write_bytes(b"distinto")
-        monkeypatch.setenv("SOC_DATABASE_URL", target_url)
-        monkeypatch.setenv("SOC_ARTIFACT_DIR", str(restored))
+        monkeypatch.setenv("VIGIL_DATABASE_URL", target_url)
+        monkeypatch.setenv("VIGIL_ARTIFACT_DIR", str(restored))
         assert operations.main(["restore", str(output)]) == 2
         assert not restored.exists()
         with psycopg.connect(**operations._connection_options(target_url)) as conn:
@@ -139,12 +139,12 @@ def test_backup_round_trip_isolated(tmp_path, monkeypatch):
             assert verify_case(conn, restored_store, second).ok
             assert reports.final_version(conn, first, "es") == signed_report
             assert conn.scalar(
-                sa.text("SELECT has_table_privilege('soc_app', 'ledger_entry', 'INSERT')")
+                sa.text("SELECT has_table_privilege('vigil_app', 'ledger_entry', 'INSERT')")
             )
             assert not conn.scalar(
-                sa.text("SELECT has_table_privilege('soc_app', 'ledger_entry', 'UPDATE')")
+                sa.text("SELECT has_table_privilege('vigil_app', 'ledger_entry', 'UPDATE')")
             )
-        monkeypatch.setenv("SOC_ARTIFACT_DIR", str(tmp_path / "another-store"))
+        monkeypatch.setenv("VIGIL_ARTIFACT_DIR", str(tmp_path / "another-store"))
         assert operations.main(["restore", str(output)]) == 2
         assert not (tmp_path / "another-store").exists()
     finally:

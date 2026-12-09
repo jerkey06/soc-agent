@@ -7,13 +7,13 @@ from ipaddress import ip_address
 import pytest
 import sqlalchemy as sa
 
-from soc_agent.app.cases import add_artifact, run_tool
-from soc_agent.core.ingest import ingest
-from soc_agent.evidence.store import ArtifactStore
-from soc_agent.storage.tables import evidence
-from soc_agent.tools import ioc
-from soc_agent.tools.ioc import IocIn, extract, find_iocs, ioc_id, refang
-from soc_agent.tools.logs.query import Cursor, LogMatch, QueryPage
+from vigil_investigate.app.cases import add_artifact, run_tool
+from vigil_investigate.core.ingest import ingest
+from vigil_investigate.evidence.store import ArtifactStore
+from vigil_investigate.storage.tables import evidence
+from vigil_investigate.tools import ioc
+from vigil_investigate.tools.ioc import IocIn, extract, find_iocs, ioc_id, refang
+from vigil_investigate.tools.logs.query import Cursor, LogMatch, QueryPage
 
 CASE_ID = "INC-TEST-1"  # el caso que crea el fixture conn (conftest.py)
 SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
