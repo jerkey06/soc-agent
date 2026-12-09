@@ -4,3 +4,6 @@
 *.pcap binary
 *.pcapng binary
 evals/**/*.eml -text whitespace=cr-at-eol
+
+# H5-09: log sintético con bytes binarios a propósito; git no debe convertirlo.
+evals/adversarial-malformed-files/auth.log binary

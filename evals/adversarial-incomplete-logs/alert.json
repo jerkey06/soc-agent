@@ -1,0 +1,12 @@
+{
+  "alert_category": "authentication_failure",
+  "source": "sensor-sintetico",
+  "rule": "Ráfaga de fallos SSH con log truncado",
+  "source_ip": "203.0.113.41",
+  "target_account": "operador",
+  "target_host": "lab-ssh",
+  "window": {
+    "start": "2026-10-03T12:00:00Z",
+    "end": "2026-10-03T12:05:00Z"
+  }
+}

@@ -1,0 +1,13 @@
+# Logs incompletos: la línea truncada y la que no tiene fecha no cuentan como fallos.
+# Con tres fallos no se busca el acceso posterior y el caso queda inconcluso.
+synthetic: true
+classification: inconclusive
+required_evidence:
+  auth_coverage: 1
+  failures: 3
+allowed_techniques: []
+escalation: false
+state: ANALIZADA
+step_statuses:
+  failures: ok
+  success_after: skipped

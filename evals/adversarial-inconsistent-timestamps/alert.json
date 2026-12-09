@@ -1,0 +1,12 @@
+{
+  "alert_category": "authentication_failure",
+  "source": "sensor-sintetico",
+  "rule": "Fallos SSH con relojes desfasados",
+  "source_ip": "203.0.113.45",
+  "target_account": "nominas",
+  "target_host": "lab-ssh",
+  "window": {
+    "start": "2026-10-03T12:00:00Z",
+    "end": "2026-10-03T12:05:00Z"
+  }
+}

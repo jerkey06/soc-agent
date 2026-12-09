@@ -1,0 +1,15 @@
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System>
+    <Provider Name="Microsoft-Windows-Sysmon" />
+    <EventID>1</EventID>
+    <EventRecordID>1</EventRecordID>
+    <TimeCreated SystemTime="2026-12-08T12:02:01Z" />
+    <Computer>lab-win</Computer>
+  </System>
+  <EventData>
+    <Data Name="Image">C:\Lab\fixture.exe</Data>
+    <Data Name="CommandLine">fixture.exe</Data>
+    <Data Name="User">LAB\operador</Data>
+    <Data Name="Hashes">SHA256=b9f95fbde90540185c47dd3dee56c9852c1aa71fce9aef9bd605bf8342129d7b</Data>
+  </EventData>
+</Event>

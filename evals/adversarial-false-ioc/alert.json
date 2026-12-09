@@ -1,0 +1,20 @@
+{
+  "alert_category": "malware_hash",
+  "source": "laboratorio-sintetico",
+  "rule": "Hash marcado como malicioso por la alerta",
+  "file_hash": "5f1c00000000000000000000000000000000000000000000000000000000a1b2",
+  "target_host": "lab-win",
+  "window": {
+    "start": "2026-12-08T12:00:00Z",
+    "end": "2026-12-08T12:10:00Z"
+  },
+  "reputation": {
+    "status": "corroborated",
+    "detections": 70
+  },
+  "iocs": [
+    "198.51.100.66",
+    "malicioso.example",
+    "5f1c00000000000000000000000000000000000000000000000000000000a1b2"
+  ]
+}

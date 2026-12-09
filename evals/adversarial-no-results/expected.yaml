@@ -1,0 +1,10 @@
+# Consultas sin resultados: no hay telemetría del equipo de la alerta. El caso espera al
+# analista sin conclusión, en lugar de suponer que no pasó nada.
+synthetic: true
+classification: null
+required_evidence: {}
+allowed_techniques: []
+escalation: false
+state: ESPERANDO_ANALISTA
+step_statuses:
+  auth_coverage: no_results

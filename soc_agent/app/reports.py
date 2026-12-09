@@ -13,6 +13,7 @@ from soc_agent.core import attack, states
 from soc_agent.core.playbook_runner import PlaybookResult
 from soc_agent.domain.assessment import AssessmentFacts, AssessmentResult
 from soc_agent.domain.findings import FindingResult
+from soc_agent.domain.intel import IntelVerdict
 from soc_agent.domain.models import Alert, Artifact, Evidence, LedgerEntry, ToolRun, ToolStatus
 from soc_agent.domain.models import InvestigationState as State
 from soc_agent.evidence import ledger
@@ -38,6 +39,7 @@ from soc_agent.reporting.models import (
 from soc_agent.reporting.pdf import render_pdf
 from soc_agent.reporting.validation import validate_report
 from soc_agent.storage.tables import alert, artifact, evidence, final_report, tool_run
+from soc_agent.tools.intel.lookup import LookupOut
 from soc_agent.tools.logs.query import QueryPage
 
 _ASSESSED = {State.ANALIZADA, State.EN_REVISION, State.CERRADA, State.ESCALADA}
@@ -54,6 +56,10 @@ _MESSAGES = {
         "collect": "Solicitar la telemetría requerida antes de cerrar el caso.",
         "escalation": "Revisar las condiciones de escalamiento con el analista.",
         "encrypted_capture": "El contenido cifrado de la captura no se inspeccionó.",
+        "intel_unverified": (
+            "Fuente externa no disponible: {provider} no pudo verificar {ioc}. Su reputación "
+            "queda sin verificar y no influye en la conclusión."
+        ),
         "email_auth": "SPF, DKIM y DMARC se presentan como declaraciones del correo sin verificar.",
         "tool_gap": "Consulta con resultados parciales o sin resultado utilizable ({run}).",
         "tool_rejected": "Consulta rechazada. Motivo registrado en la entrada del ledger {seq}.",
@@ -69,6 +75,10 @@ _MESSAGES = {
         "collect": "Request the required telemetry before closing the case.",
         "escalation": "Review the escalation conditions with the analyst.",
         "encrypted_capture": "The encrypted contents of the capture were not inspected.",
+        "intel_unverified": (
+            "External source unavailable: {provider} could not verify {ioc}. Its reputation "
+            "remains unverified and does not affect the conclusion."
+        ),
         "email_auth": "SPF, DKIM and DMARC are presented as unverified email declarations.",
         "tool_gap": "Query with partial or unusable results ({run}).",
         "tool_rejected": "Query rejected. The reason is recorded in ledger entry {seq}.",
@@ -200,6 +210,15 @@ def build_incident_report(
     kinds = {item.kind for item in report_evidence.results}
     if "pcap.analyze.output" in kinds:
         limitations.append(messages["encrypted_capture"])
+    # PRD §5.11: una fuente externa caída se declara, no se calla.
+    limitations.extend(
+        messages["intel_unverified"].format(provider=verdict.provider, ioc=result.ioc_value)
+        for item in report_evidence.results
+        if item.kind == "intel.lookup.output"
+        for result in LookupOut.model_validate(item.content).results
+        for verdict in result.providers
+        if verdict.verdict is IntelVerdict.UNVERIFIED
+    )
     if "email.analyze.output" in kinds:
         limitations.append(messages["email_auth"])
     limitations.extend(
