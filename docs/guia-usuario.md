@@ -32,7 +32,18 @@ Requiere Python 3.12 o superior y Docker para la base de datos.
 pip install .
 vigil init        # pregunta lo necesario y prepara PostgreSQL en Docker
 vigil doctor      # comprueba que todo esté listo
+vigil demo        # investiga un caso sintético de fuerza bruta SSH
 ```
+
+La primera vez, `vigil` a secas lanza `vigil init` si no encuentra ni `config.toml` ni
+`VIGIL_DATABASE_URL`. Así, una instalación con Compose, que ya trae la URL, abre la sesión como
+siempre. Sin terminal interactiva, solo indica que hay que ejecutar `vigil init`.
+
+`vigil demo` investiga en un par de segundos una alerta sintética incluida en el paquete: una
+ráfaga de fallos SSH seguida de un acceso, con IP de documentación (RFC 5737). No consulta
+fuentes de inteligencia aunque estén activadas. Al terminar muestra el caso creado y los
+comandos para revisarlo, generar el informe y verificar el ledger. El caso queda como cualquier
+otro, con la fuente `vigil-demo`.
 
 `vigil init` crea el contenedor `vigil-db` (PostgreSQL 18, volumen `vigil-db-data`, publicado
 solo en `127.0.0.1`), genera las contraseñas, aplica las migraciones con el usuario dueño de las
