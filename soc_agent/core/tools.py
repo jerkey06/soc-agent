@@ -23,7 +23,8 @@ from sqlalchemy.engine import Connection
 
 from soc_agent.core import intel
 from soc_agent.core import limits as case_limits
-from soc_agent.core.events import query_events
+from soc_agent.core.events import query_events, scan_events
+from soc_agent.domain.events import Event
 from soc_agent.domain.intel import AggregateVerdict
 from soc_agent.domain.models import ToolStatus
 from soc_agent.evidence import ledger
@@ -37,6 +38,7 @@ from soc_agent.tools.intel import IntelProvider
 from soc_agent.tools.intel import lookup as intel_tool
 from soc_agent.tools.ioc import Ioc
 from soc_agent.tools.logs import query as logs_query
+from soc_agent.tools.sigma import evaluate as sigma_tool
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +75,7 @@ def default_registry() -> ToolRegistry:
     registry.register(logs_query.SPEC, logs_query.query)
     registry.register(ioc_tool.SPEC, ioc_tool.extract)
     registry.register(intel_tool.SPEC, intel_tool.lookup)
+    registry.register(sigma_tool.SPEC, sigma_tool.evaluate)
     return registry
 
 
@@ -107,7 +110,11 @@ def bound_summary(value: Any) -> tuple[Any, bool]:
 
 def _reads_logs(fn: ToolFn, args: Any) -> bool:
     """Herramientas que leen eventos: corren en este hilo, con la conexión del caso."""
-    return fn is logs_query.query or (fn is ioc_tool.extract and args.artifact_id is None)
+    return (
+        fn is logs_query.query
+        or fn is sigma_tool.evaluate
+        or (fn is ioc_tool.extract and args.artifact_id is None)
+    )
 
 
 def _needs_connection(fn: ToolFn, args: Any) -> bool:
@@ -131,12 +138,14 @@ class _CaseArtifacts:
         store: ArtifactStore,
         read_page: Callable[[logs_query.QueryIn], logs_query.QueryPage] | None = None,
         intel_access: tuple[Connection, Callable[[], list[IntelProvider]]] | None = None,
+        scan: Callable[..., tuple[list[Event], logs_query.Cursor | None]] | None = None,
     ) -> None:
         self.case_id = case_id
         self._by_id = by_id
         self._store = store
         self._read_page = read_page
         self._intel = intel_access
+        self._scan = scan
 
     def open_artifact(self, artifact_id: str) -> BinaryIO:
         sha256 = self._by_id.get(artifact_id)
@@ -148,6 +157,13 @@ class _CaseArtifacts:
         if self._read_page is None:
             raise PermissionError("la herramienta no tiene acceso a consultas de logs")
         return self._read_page(args)
+
+    def scan_events(
+        self, class_uids: frozenset[int], cursor: logs_query.Cursor | None, limit: int
+    ) -> tuple[list[Event], logs_query.Cursor | None]:
+        if self._scan is None:
+            raise PermissionError("la herramienta no tiene acceso a los eventos completos")
+        return self._scan(class_uids, cursor, limit)
 
     def _intel_access(self) -> tuple[Connection, Callable[[], list[IntelProvider]]]:
         if self._intel is None:
@@ -244,12 +260,16 @@ class ToolRunner:
             def read_page(filters: logs_query.QueryIn) -> logs_query.QueryPage:
                 return query_events(conn, case_id, filters, spec.timeout_s)
 
+            def scan(classes: frozenset[int], cursor: logs_query.Cursor | None, limit: int):
+                return scan_events(conn, case_id, classes, cursor, limit, spec.timeout_s)
+
             ctx = _CaseArtifacts(
                 case_id,
                 by_id,
                 self.store,
                 read_page if _reads_logs(fn, args) else None,
                 (conn, self._providers) if fn is intel_tool.lookup else None,
+                scan if fn is sigma_tool.evaluate else None,
             )
             out = self._execute(spec, fn, args, ctx)
             log.info(

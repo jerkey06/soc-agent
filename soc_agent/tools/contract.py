@@ -13,9 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from soc_agent.domain.models import ToolStatus
 
 if TYPE_CHECKING:
+    from soc_agent.domain.events import Event
     from soc_agent.domain.intel import AggregateVerdict
     from soc_agent.tools.ioc import Ioc
-    from soc_agent.tools.logs.query import QueryIn, QueryPage
+    from soc_agent.tools.logs.query import Cursor, QueryIn, QueryPage
 
 Permission = Literal["read", "write", "restricted"]
 
@@ -64,6 +65,12 @@ class ToolContext(Protocol):
 
     def query_logs(self, args: "QueryIn") -> "QueryPage":
         """Lee una página de eventos del caso si la herramienta tiene esa capacidad."""
+        ...
+
+    def scan_events(
+        self, class_uids: frozenset[int], cursor: "Cursor | None", limit: int
+    ) -> "tuple[list[Event], Cursor | None]":
+        """Eventos completos de esas clases, por páginas (solo sigma.evaluate)."""
         ...
 
     # Capacidades de intel.lookup (H3-06); el ejecutor las da solo a esa herramienta.

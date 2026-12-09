@@ -83,7 +83,17 @@ def query_events(conn: Connection, case_id: str, args: QueryIn, timeout_s: int) 
             sa.tuple_(cols.time_utc, cols.id) > (args.cursor.time_utc, args.cursor.id)
         )
     stmt = stmt.order_by(cols.time_utc, cols.id).limit(args.limit + 1)
+    rows = _limited(conn, stmt, timeout_s)
+    events = [LogMatch.model_validate(row) for row in rows[: args.limit]]
+    next_cursor = None
+    if len(rows) > args.limit:
+        last = events[-1]
+        next_cursor = Cursor(time_utc=last.time_utc, id=last.id)
+    return QueryPage(events=events, next_cursor=next_cursor)
 
+
+def _limited(conn: Connection, stmt: sa.Select, timeout_s: int) -> list:
+    """Ejecuta stmt con un statement_timeout local que nunca supera el ya configurado."""
     # El savepoint aísla fallos de consulta y permite restaurar el timeout local.
     with conn.begin_nested() as scoped:
         current_ms = conn.execute(
@@ -96,10 +106,27 @@ def query_events(conn: Connection, case_id: str, args: QueryIn, timeout_s: int) 
         )
         rows = conn.execute(stmt).mappings().all()
         scoped.rollback()
+    return rows
 
-    events = [LogMatch.model_validate(row) for row in rows[: args.limit]]
-    next_cursor = None
-    if len(rows) > args.limit:
-        last = events[-1]
-        next_cursor = Cursor(time_utc=last.time_utc, id=last.id)
-    return QueryPage(events=events, next_cursor=next_cursor)
+
+def scan_events(
+    conn: Connection,
+    case_id: str,
+    class_uids: frozenset[int],
+    cursor: Cursor | None,
+    limit: int,
+    timeout_s: int,
+) -> tuple[list[Event], Cursor | None]:
+    """Eventos completos (con atributos y registro crudo) de esas clases, por hora UTC e ID."""
+    cols = event.c
+    stmt = sa.select(event).where(
+        cols.investigation_id == case_id, cols.class_uid.in_(sorted(class_uids))
+    )
+    if cursor is not None:
+        stmt = stmt.where(sa.tuple_(cols.time_utc, cols.id) > (cursor.time_utc, cursor.id))
+    rows = _limited(conn, stmt.order_by(cols.time_utc, cols.id).limit(limit + 1), timeout_s)
+    events = [Event.model_validate(dict(row)) for row in rows[:limit]]
+    after = None
+    if len(rows) > limit:
+        after = Cursor(time_utc=events[-1].time_utc, id=events[-1].id)
+    return events, after

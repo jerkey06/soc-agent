@@ -15,7 +15,7 @@ FactPath = Annotated[str, Field(pattern=r"^[a-zA-Z_][\w-]*(\.[a-zA-Z_][\w-]*)*$"
 Scalar = str | int | bool | None
 
 # Capacidades defensivas aprobadas para este motor, aun si se registran otras herramientas.
-LOCAL_TOOLS = frozenset({"artifact.describe", "logs.query"})
+LOCAL_TOOLS = frozenset({"artifact.describe", "logs.query", "sigma.evaluate"})
 
 
 class FactRef(BaseModel):
