@@ -386,7 +386,8 @@ partida.
 `vigil init` pregunta lo necesario, comprueba las claves y el modelo, y guarda los ajustes en
 un `config.toml` de usuario y los secretos en el llavero del sistema (`vigil secret set` los
 cambia uno a uno). Después, `vigil config set` o `/config` en la sesión cambian cualquier
-ajuste. La lista completa y el formato del archivo están en la
+ajuste, y `vigil doctor` comprueba que todo esté listo y propone el arreglo de cada fallo. La
+lista completa y el formato del archivo están en la
 [guía de usuario](docs/guia-usuario.md#2-configuración).
 
 ## Hoja de ruta

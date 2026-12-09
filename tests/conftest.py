@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,6 +59,28 @@ def cfg(tmp_path, monkeypatch):
     path = tmp_path / "config.toml"
     monkeypatch.setenv("VIGIL_CONFIG_FILE", str(path))
     return path
+
+
+@pytest.fixture
+def net(monkeypatch):
+    """Red falsa: OpenRouter acepta sk-buena, OTX y VirusTotal aceptan buena."""
+    from vigil_investigate.tools import intel as intel_tools
+
+    models = {"data": [{"id": "openai/gpt-4o-mini"}, {"id": "openai/gpt-4o"}, {"id": "x/otro"}]}
+    calls = []
+
+    def get(url, headers, timeout):
+        calls.append((url, headers))
+        if url.endswith("/models"):
+            return 200, None, json.dumps(models).encode()
+        good = headers.get("Authorization") == "Bearer sk-buena" or "buena" in (
+            headers.get("X-OTX-API-KEY"),
+            headers.get("x-apikey"),
+        )
+        return (200 if good else 401), None, b"{}"
+
+    monkeypatch.setattr(intel_tools, "http_get", get)
+    return calls
 
 
 @pytest.fixture(autouse=True)
