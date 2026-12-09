@@ -189,6 +189,14 @@ El límite de entrada es de 8 MiB. Se rechazan las relaciones externas,
 el contenido activo y los campos de Word ajenos a la numeración.
 [Documentación de docxtpl](https://docxtpl.readthedocs.io/en/stable/)
 
+En PDF y DOCX los indicadores de red se muestran desactivados. Por ejemplo,
+`hxxps://portal[.]example/login`, `192[.]0[.]2[.]7` y `usuario[@]correo[.]example`.
+Los dos puntos de IPv6 se muestran como `[:]`. La transformación se aplica
+también al texto narrativo y a las plantillas DOCX importadas. El modelo y
+la exportación JSON conservan los valores originales para verificación. Un
+nombre de archivo que tenga forma de dominio puede mostrarse también con
+`[.]` en los reportes legibles.
+
 `alert.json` admite esta estructura. Usa marcas ISO 8601 con zona horaria
 y una ventana con inicio inclusivo y fin exclusivo.
 

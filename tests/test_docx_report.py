@@ -7,7 +7,7 @@ from docx import Document
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from report_samples import SUSPICIOUS_TEXT, sample_report
+from report_samples import DISPLAY_IOCS, DISPLAY_TEXT, NARRATIVE_IOCS, sample_report
 
 from soc_agent.reporting.docx import render_docx
 
@@ -48,9 +48,9 @@ def test_docx_preserves_sections_timeline_and_evidence(language, title, first, l
     assert footer.text.strip() == ("Página" if language == "es" else "Page")
     assert footer._p.find(qn("w:fldSimple")).get(qn("w:instr")) == "PAGE"
     for value in (
-        SUSPICIOUS_TEXT,
+        DISPLAY_TEXT,
         "María García",
-        "192.0.2.7",
+        "192[.]0[.]2[.]7",
         "08/Dec/2026",
         zone,
         cursor,
@@ -83,7 +83,7 @@ def test_imported_template_preserves_style_and_escapes_data(tmp_path):
     assert rendered.sections[0].header.paragraphs[0].text == "INC-SYNTHETIC"
     assert rendered.paragraphs[0].text == "Executive Summary"
     assert rendered.paragraphs[0].style.name == "Heading 1"
-    assert rendered.paragraphs[1].text == SUSPICIOUS_TEXT
+    assert rendered.paragraphs[1].text == DISPLAY_TEXT
     assert rendered.paragraphs[1].runs[0].italic is True
     assert not rendered.paragraphs[1].hyperlinks
     assert rendered.paragraphs[2].text == f"1. EV-EXAMPLE {'b' * 64}"
@@ -132,3 +132,32 @@ def test_invalid_template_package_fails(tmp_path):
     path.write_text("Esto es un archivo de texto.", encoding="utf-8")
     with pytest.raises(ValueError, match="estructura de la plantilla"):
         render_docx(sample_report("es"), path)
+
+
+def test_docx_escapes_controls_and_defangs_narrative():
+    report = sample_report("es")
+    report.conclusion.summary = NARRATIVE_IOCS + "\x01"
+    original_json = report.to_json()
+    document = Document(BytesIO(render_docx(report)))
+    assert any(DISPLAY_IOCS + "�" in paragraph.text for paragraph in document.paragraphs)
+    assert not any(paragraph.hyperlinks for paragraph in document.paragraphs)
+    assert report.to_json() == original_json
+
+
+def test_imported_template_defangs_text_across_runs_and_in_header(tmp_path):
+    path = tmp_path / "institucional.docx"
+    document = Document()
+    header = document.sections[0].header.paragraphs[0]
+    header.text = "Portal https://portal.example/ayuda"
+    paragraph = document.add_paragraph()
+    paragraph.add_run("ht").italic = True
+    paragraph.add_run("tps://").bold = True
+    paragraph.add_run("{{ report.incident_details.system }}/caso")
+    document.save(path)
+
+    result = Document(BytesIO(render_docx(sample_report("es"), path)))
+    assert result.sections[0].header.paragraphs[0].text == "Portal hxxps://portal[.]example/ayuda"
+    assert result.paragraphs[0].text == "hxxps://app[.]example/caso"
+    runs = result.paragraphs[0].runs
+    assert runs[0].italic is True and runs[1].bold is True
+    assert not result.paragraphs[0].hyperlinks

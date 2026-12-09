@@ -23,6 +23,7 @@ from reportlab.platypus import (
 )
 from reportlab.platypus.doctemplate import LayoutError
 
+from soc_agent.reporting.defang import defang
 from soc_agent.reporting.models import IncidentReport
 from soc_agent.reporting.presentation import LABELS, OUTCOMES, TITLES, VALUES, field_text
 
@@ -95,7 +96,7 @@ class _Page:
         )
 
     def _markup(self, text: str) -> str:
-        return escape(self.plain(text)).replace("\n", "<br/>")
+        return escape(defang(self.plain(text))).replace("\n", "<br/>")
 
     def _label(self, key: str) -> str:
         return LABELS[key][self.lang]

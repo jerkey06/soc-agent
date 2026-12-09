@@ -1,6 +1,7 @@
 """Importa plantillas de Word con un subconjunto de Jinja y sin relaciones externas."""
 
 import re
+from collections import defaultdict
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
@@ -12,6 +13,8 @@ from jinja2.exceptions import SecurityError
 from jinja2.runtime import LoopContext
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 from lxml import etree
+
+from soc_agent.reporting.defang import defang, defang_fragments
 
 _MAX_PACKAGE = 8 * 1024 * 1024
 _MAX_EXPANDED = 32 * 1024 * 1024
@@ -155,7 +158,42 @@ def _validate_xml(name: str, root: etree._Element, *, template: bool) -> None:
             raise ValueError("La plantilla DOCX solo admite campos de número de página")
 
 
-def _validate_package(data: bytes, *, template: bool) -> None:
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_PARAGRAPHS = (_W + "p", _A + "p")
+_TEXT = (_W + "t", _A + "t")
+_SEPARATORS = (_W + "br", _W + "tab", _W + "cr", _A + "br")
+
+
+def _defang_xml(name: str, root: etree._Element) -> bool:
+    changed = False
+    if name.startswith("docProps/"):
+        for node in root.iter(etree.Element):
+            if node.text and len(node) == 0:
+                output = defang(node.text)
+                if node.text != output:
+                    node.text = output
+                    changed = True
+        return changed
+    if not name.startswith("word/"):
+        return False
+
+    paragraphs = defaultdict(list)
+    for node in root.iter(*_TEXT, *_SEPARATORS):
+        paragraph = next((p for p in node.iterancestors() if p.tag in _PARAGRAPHS), None)
+        if paragraph is not None:
+            paragraphs[paragraph].append(node)
+    for runs in paragraphs.values():
+        # Los saltos y tabs separan indicadores. El estilo puede dividir uno entre varios runs.
+        fragments = (node.text or "" if node.tag in _TEXT else " " for node in runs)
+        for node, text in zip(runs, defang_fragments(fragments), strict=True):
+            if node.tag in _TEXT and (node.text or "") != text:
+                node.text = text
+                changed = True
+    return changed
+
+
+def _validate_package(data: bytes, *, destination: ZipFile | None = None) -> None:
     with ZipFile(BytesIO(data)) as archive:
         members = archive.infolist()
         names = {member.filename for member in members}
@@ -180,16 +218,23 @@ def _validate_package(data: bytes, *, template: bool) -> None:
                 or member.compress_type not in {ZIP_STORED, ZIP_DEFLATED}
             ):
                 raise ValueError("El paquete DOCX contiene una entrada no admitida")
-            if path.suffix.lower() in _IMAGE_TYPES and (
-                name.startswith(("word/media/", "docProps/"))
-            ):
-                continue
-            if not name.endswith((".xml", ".rels")):
-                raise ValueError("La plantilla DOCX contiene partes incrustadas no admitidas")
-            root = etree.fromstring(archive.read(member), parser)
-            if root.getroottree().docinfo.doctype:
-                raise ValueError("La plantilla DOCX contiene XML con DTD")
-            _validate_xml(name, root, template=template)
+            image = path.suffix.lower() in _IMAGE_TYPES and name.startswith(
+                ("word/media/", "docProps/")
+            )
+            blob = archive.read(member)
+            if not image:
+                if not name.endswith((".xml", ".rels")):
+                    raise ValueError("La plantilla DOCX contiene partes incrustadas no admitidas")
+                root = etree.fromstring(blob, parser)
+                if root.getroottree().docinfo.doctype:
+                    raise ValueError("La plantilla DOCX contiene XML con DTD")
+                _validate_xml(name, root, template=destination is None)
+                if destination is not None and _defang_xml(name, root):
+                    blob = etree.tostring(
+                        root.getroottree(), encoding="UTF-8", xml_declaration=True
+                    )
+            if destination is not None:
+                destination.writestr(name, blob)
 
 
 def render_template(path: Path, context: dict) -> bytes:
@@ -203,13 +248,14 @@ def render_template(path: Path, context: dict) -> bytes:
     if len(data) > _MAX_PACKAGE:
         raise ValueError("La plantilla DOCX excede los 8 MiB")
     try:
-        _validate_package(data, template=True)
+        _validate_package(data)
         document = DocxTemplate(BytesIO(data))
         document.render(context, jinja_env=_TemplateEnvironment(), autoescape=True)
         output = BytesIO()
         document.save(output)
-        rendered = output.getvalue()
-        _validate_package(rendered, template=False)
+        rendered = BytesIO()
+        with ZipFile(rendered, "w", compression=ZIP_DEFLATED) as destination:
+            _validate_package(output.getvalue(), destination=destination)
     except SecurityError as exc:
         raise ValueError("La plantilla DOCX usa una operación Jinja no admitida") from exc
     except TemplateError as exc:
@@ -224,4 +270,4 @@ def render_template(path: Path, context: dict) -> bytes:
         RecursionError,
     ) as exc:
         raise ValueError("No se pudo procesar la estructura de la plantilla DOCX") from exc
-    return rendered
+    return rendered.getvalue()

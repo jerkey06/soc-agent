@@ -6,6 +6,10 @@ from soc_agent.reporting.models import IncidentReport
 
 _NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
 SUSPICIOUS_TEXT = 'Muestra literal <a href="https://link.example/">enlace</a> & evidencia ágil.'
+DISPLAY_TEXT = SUSPICIOUS_TEXT.replace("https://link.example", "hxxps://link[.]example")
+
+NARRATIVE_IOCS = "Contactar ana+soc@correo.example y revisar [2001:db8::7] & <b>texto</b>."
+DISPLAY_IOCS = "Contactar ana+soc[@]correo[.]example y revisar [2001[:]db8[:][:]7] & <b>texto</b>."
 
 
 def sample_report(language, events=1, *, long=False):

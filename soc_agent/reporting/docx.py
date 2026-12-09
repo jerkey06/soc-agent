@@ -10,6 +10,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
+from soc_agent.reporting.defang import defang
 from soc_agent.reporting.docx_template import render_template, xml_text
 from soc_agent.reporting.models import IncidentReport
 from soc_agent.reporting.presentation import LABELS, OUTCOMES, TITLES, VALUES, field_text
@@ -71,7 +72,7 @@ class _ReportDocument:
         status = field_text("report_status", metadata.report_status, self.lang)
         confidentiality = field_text("confidentiality", metadata.confidentiality, self.lang)
         document.add_paragraph(
-            xml_text(f"{metadata.incident_id}   •   {status}   •   {confidentiality}"),
+            xml_text(defang(f"{metadata.incident_id}   •   {status}   •   {confidentiality}")),
             style="Report Metadata",
         )
         document.add_paragraph(document.core_properties.title, style="Title")
@@ -86,7 +87,7 @@ class _ReportDocument:
         for index, (key, value) in enumerate(values.items()):
             paragraph = self.document.add_paragraph()
             paragraph.add_run(self._label(key)).bold = True
-            paragraph.add_run("  " + xml_text(field_text(key, value, self.lang)))
+            paragraph.add_run("  " + xml_text(defang(field_text(key, value, self.lang))))
             if record:
                 if index == len(values) - 1:
                     paragraph.paragraph_format.space_after = Pt(8)
@@ -154,7 +155,7 @@ class _ReportDocument:
         self._fields(values["escalation_notes"])
         self._heading("investigation_limitations")
         for limitation in values["investigation_limitations"] or [self._label("empty")]:
-            self.document.add_paragraph(xml_text(limitation))
+            self.document.add_paragraph(xml_text(defang(limitation)))
         self._heading("conclusion")
         self._fields(values["conclusion"])
 
