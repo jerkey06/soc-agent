@@ -9,7 +9,7 @@
 VIGIL vigila señales, investiga alertas y correlaciona evidencias para ayudarte a entender
 qué sucede dentro de tu infraestructura.
 
-[![CI](https://github.com/jerkey06/soc-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/jerkey06/soc-agent/actions/workflows/ci.yml)
+[![CI](https://github.com/jerkey06/vigil/actions/workflows/ci.yml/badge.svg)](https://github.com/jerkey06/vigil/actions/workflows/ci.yml)
 [![Licencia: Apache-2.0](https://img.shields.io/badge/licencia-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg?logo=python&logoColor=white)](pyproject.toml)
 [![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1.svg?logo=postgresql&logoColor=white)](compose.yaml)
@@ -166,7 +166,7 @@ ledger, cada original aparece con su SHA-256 y los IOC salen desactivados (`auth
 ### Con Docker Compose
 
 ```bash
-git clone https://github.com/jerkey06/soc-agent.git vigil
+git clone https://github.com/jerkey06/vigil.git vigil
 cd vigil
 cp .env.example .env                  # cambia las contraseñas
 docker compose up -d --wait db        # PostgreSQL 18 en 127.0.0.1
