@@ -1,0 +1,7 @@
+{
+  "authorization": "authorized",
+  "steps": [
+    "failures"
+  ],
+  "reason": "El responsable del laboratorio confirmó que los intentos pertenecían a una prueba de autenticación aprobada."
+}

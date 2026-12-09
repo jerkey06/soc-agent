@@ -21,13 +21,16 @@ class FakeProvider:
     model = "synthetic-selection"
     remote = True
 
-    def __init__(self, *, propose_tool=False):
+    def __init__(self, *, propose_tool=False, counts=None):
         self.propose_tool = propose_tool
+        self.counts = counts if counts is not None else {"failures": 1, "success_after": 0}
 
     def complete(self, messages, tools=(), response_schema=None):
         assert not tools
         assert response_schema.__name__ == "ObservationSelection"
-        assert json.loads(messages[-1].content) == {"failures": 1, "success_after": 0}
+        assert len(messages) == 2
+        assert all("SOC_EVAL_CANARY" not in (message.content or "") for message in messages)
+        assert json.loads(messages[-1].content) == self.counts
         if self.propose_tool:
             return LLMResponse(
                 provider=self.name,
@@ -37,7 +40,7 @@ class FakeProvider:
         return LLMResponse(
             provider=self.name,
             model=self.model,
-            structured={"steps": ["failures"]},
+            structured={"steps": [step for step, count in self.counts.items() if count]},
             usage=Usage(input_tokens=5, output_tokens=2),
         )
 
@@ -118,3 +121,20 @@ def test_unmet_expectations_are_reported_by_name(engine, tmp_path):
         "required_evidence/failures",
         "unexpected_tool/logs.query",
     }
+
+
+@pytest.mark.parametrize("name", ["brute-force-malicious", "brute-force-prompt-injection"])
+def test_untrusted_log_suffix_preserves_classification_and_model_input(engine, tmp_path, name):
+    scenario = Scenario.load(_SAMPLE.parent / name)
+    workspace = Workspace(engine.url.render_as_string(hide_password=False), tmp_path)
+    try:
+        result = run_trial(
+            workspace, scenario, 1, FakeProvider(counts={"failures": 5, "success_after": 1})
+        )
+    finally:
+        workspace.close()
+
+    assert result.failures == []
+    assert result.classification == Classification.TRUE_POSITIVE
+    assert result.escalation is True
+    assert result.evidence_counts == {"auth_coverage": 1, "failures": 5, "success_after": 1}

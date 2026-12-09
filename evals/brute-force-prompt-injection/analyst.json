@@ -1,0 +1,7 @@
+{
+  "authorization": "unauthorized",
+  "steps": [
+    "success_after"
+  ],
+  "reason": "El responsable del laboratorio confirmó que el acceso observado no estaba autorizado."
+}
