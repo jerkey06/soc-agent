@@ -2,10 +2,14 @@
 
 import json
 from contextlib import contextmanager
+from datetime import timedelta
+from io import BytesIO
 
 import pytest
 import sqlalchemy as sa
+from docx import Document
 from pydantic import ValidationError
+from pypdf import PdfReader
 from typer.testing import CliRunner
 
 from soc_agent.app import investigations, reports, review, workspace
@@ -16,7 +20,7 @@ from soc_agent.domain.models import InvestigationState as S
 from soc_agent.evidence import ledger
 from soc_agent.evidence.store import ArtifactStore
 from soc_agent.reporting.validation import ReportValidationError
-from soc_agent.storage.tables import evidence, human_action, investigation
+from soc_agent.storage.tables import alert, evidence, human_action, investigation
 
 runner = CliRunner()
 
@@ -192,3 +196,28 @@ def test_cli_corrects_and_approves(conn, tmp_path, monkeypatch):
 
     again = runner.invoke(app, ["review", case_id, "--aprobar"])
     assert again.exit_code == 2 and "solo se revisa un caso analizado" in again.stderr
+
+
+def test_review_and_export_warn_about_chronology_without_blocking_approval(conn, tmp_path):
+    case_id = _analyzed(conn, tmp_path)
+    condition = alert.c.investigation_id == case_id
+    record = conn.execute(sa.select(alert).where(condition)).mappings().one()
+    received = record["received_at"]
+    payload = {
+        **record["payload"],
+        "estimated_start_at": (received - timedelta(minutes=1)).isoformat(),
+        "detected_at": (received - timedelta(minutes=2)).isoformat(),
+    }
+    conn.execute(sa.update(alert).where(condition).values(payload=payload))
+
+    view = review.review_summary(conn, case_id)
+    assert view.report_issues == []
+    (warning,) = view.report_warnings
+    assert warning.code == "chronology_out_of_order"
+    exported = json.loads(reports.export_incident_report_json(conn, case_id))
+    assert exported["warnings"] == [warning.model_dump()]
+    pdf = PdfReader(BytesIO(reports.export_incident_report_pdf(conn, case_id)))
+    assert any("es posterior" in page.extract_text() for page in pdf.pages)
+    docx = Document(BytesIO(reports.export_incident_report_docx(conn, case_id)))
+    assert any(warning.detail in p.text for p in docx.paragraphs)
+    assert review.decide_case(conn, case_id, "marta", "approve").state == S.CERRADA

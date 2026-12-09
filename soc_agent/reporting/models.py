@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from soc_agent.domain.assessment import ObservedImpact
 from soc_agent.domain.findings import Claim, EvidenceID
@@ -116,6 +116,12 @@ class Conclusion(_Section):
     summary: str
 
 
+class ReportWarning(_Section):
+    code: str
+    path: str
+    detail: str
+
+
 class IncidentReport(_Section):
     schema_version: Literal[1] = 1
     language: ReportLanguage
@@ -134,6 +140,7 @@ class IncidentReport(_Section):
     escalation_notes: EscalationNotes
     investigation_limitations: list[str]
     conclusion: Conclusion
+    warnings: list[ReportWarning] = Field(default_factory=list)
 
     def to_json(self) -> str:
         return self.model_dump_json(indent=2) + "\n"

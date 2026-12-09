@@ -32,6 +32,7 @@ from soc_agent.reporting.models import (
     Recommendation,
     ReportEvidence,
     ReportLanguage,
+    ReportWarning,
 )
 from soc_agent.reporting.pdf import render_pdf
 from soc_agent.reporting.validation import validate_report
@@ -294,7 +295,9 @@ def build_incident_report(
     )
 
 
-def validate_incident_report(conn: Connection, case_id: str, report: IncidentReport) -> None:
+def validate_incident_report(
+    conn: Connection, case_id: str, report: IncidentReport
+) -> list[ReportWarning]:
     """Contrasta un borrador editado contra una lectura nueva del caso."""
     reference = build_incident_report(
         conn,
@@ -303,7 +306,7 @@ def validate_incident_report(conn: Connection, case_id: str, report: IncidentRep
         confidentiality=report.document_information.confidentiality,
         timeline_limit=max(1, min(100, len(report.investigation_timeline.events))),
     )
-    validate_report(report, reference)
+    return validate_report(report, reference)
 
 
 def _exportable_report(
@@ -320,7 +323,7 @@ def _exportable_report(
         confidentiality=confidentiality,
         timeline_limit=timeline_limit,
     )
-    validate_report(report, report)
+    report.warnings = validate_report(report, report)
     return report
 
 

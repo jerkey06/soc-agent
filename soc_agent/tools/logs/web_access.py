@@ -52,12 +52,16 @@ def records(stream: BinaryIO, stats: Stats) -> Iterator[Record]:
         yield Record(ref, raw, match.groupdict())
 
 
-def event_fields(data: dict) -> tuple[datetime, str, dict]:
-    raw_time = data["time"]
-    match = _TIME.fullmatch(raw_time)
+def parse_time(original: str) -> datetime:
+    match = _TIME.fullmatch(original)
     if match is None or (month := _MONTH_NUMBER.get(match[2].lower())) is None:
         raise ValueError("Marca de tiempo web inválida")
-    when = datetime.strptime(f"{match[1]}/{month:02}/{match[3]}", "%d/%m/%Y:%H:%M:%S %z")
+    return datetime.strptime(f"{match[1]}/{month:02}/{match[3]}", "%d/%m/%Y:%H:%M:%S %z")
+
+
+def event_fields(data: dict) -> tuple[datetime, str, dict]:
+    raw_time = data["time"]
+    when = parse_time(raw_time)
     status = int(data["status"])
     if status == 0:
         outcome = OcsfStatus.UNKNOWN
