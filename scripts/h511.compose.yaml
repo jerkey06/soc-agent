@@ -1,0 +1,7 @@
+# Usar con compose.yaml y un nombre de proyecto desechable.
+services:
+  db:
+    ports: !reset []
+networks:
+  default:
+    internal: true
