@@ -23,13 +23,16 @@ dependencies = [
     "lxml>=6,<7",
     "python-docx>=1.2,<2",
     "cryptography>=44,<47",  # Apache-2.0 OR BSD-3-Clause; firma Ed25519
+    "fastapi>=0.115,<1",  # MIT; API local (H5-10)
+    "uvicorn>=0.32,<1",  # BSD-3-Clause
+    "python-multipart>=0.0.18,<1",  # Apache-2.0; subida de archivos
 ]
 
 [project.scripts]
 soc = "soc_agent.cli.main:app"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8", "import-linter>=2", "pypdf>=6,<7"]
+dev = ["pytest>=8", "ruff>=0.8", "import-linter>=2", "pypdf>=6,<7", "httpx>=0.28,<1"]
 
 [tool.hatch.version]
 path = "soc_agent/__init__.py"

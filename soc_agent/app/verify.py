@@ -119,13 +119,17 @@ def verify_case(
     )
 
 
+def verify_with_env_key(conn: Connection, store: ArtifactStore, case_id: str) -> VerifyReport:
+    """verify_case con la clave pública del entorno (SOC_SIGNING_PUBLIC_KEY o SOC_SIGNING_KEY)."""
+    return verify_case(conn, store, case_id, signing.public_key_from_env())
+
+
 def verify(case_id: str) -> VerifyReport:
     """verify_case con la configuración del entorno (SOC_DATABASE_URL, SOC_ARTIFACT_DIR)."""
-    public = signing.public_key_from_env()
     ws = Workspace.from_env()
     try:
         with ws.transaction() as conn:
-            return verify_case(conn, ws.store, case_id, public)
+            return verify_with_env_key(conn, ws.store, case_id)
     finally:
         ws.close()
 

@@ -826,6 +826,25 @@ def reputation(
 
 
 @app.command()
+def api(
+    host: Annotated[
+        str, typer.Option(help="Solo loopback: 127.0.0.1, ::1 o localhost")
+    ] = "127.0.0.1",
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 8765,
+) -> None:
+    """Levanta la API local (/api/v1) con token Bearer (SOC_API_TOKEN, 32 caracteres o más)."""
+    from soc_agent.api import server  # FastAPI solo se importa si se usa
+
+    try:
+        server.check_loopback(host)
+        console.print(f"API en http://{host}:{port}/api/v1 (Ctrl+C para detener)", markup=False)
+        server.serve(host, port)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+
+
+@app.command()
 def llm(
     text: Annotated[str, typer.Argument(help="Mensaje para el modelo (solo datos sintéticos)")],
     model: Annotated[

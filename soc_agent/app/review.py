@@ -17,6 +17,7 @@ from soc_agent.reporting.validation import ReportValidationError, report_warning
 Decision = Literal["approve", "escalate", "more"]
 _TARGETS = {"approve": S.CERRADA, "escalate": S.ESCALADA, "more": S.RECOLECTANDO}
 Correction = review.Correction
+TransitionError = states.TransitionError
 
 
 class ReviewView(BaseModel):
