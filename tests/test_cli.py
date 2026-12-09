@@ -224,6 +224,8 @@ def test_playbooks_list_does_not_require_database(monkeypatch):
         {"id": "brute-force", "version": 1},
         {"id": "suspicious-powershell", "version": 1},
         {"id": "malware-hash", "version": 1},
+        {"id": "suspicious-network-connection", "version": 1},
+        {"id": "phishing", "version": 1},
     ]
 
 

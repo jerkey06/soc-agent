@@ -29,6 +29,7 @@ from soc_agent.domain.models import InvestigationState as State
 from soc_agent.evidence import ledger
 from soc_agent.evidence.citations import read_citations
 from soc_agent.evidence.store import ArtifactStore
+from soc_agent.pcap.queue import MAX_CAPTURE_BYTES
 from soc_agent.playbooks import builtin_definition, builtin_ids
 from soc_agent.playbooks.schema import load_playbook
 from soc_agent.storage.tables import alert
@@ -58,7 +59,10 @@ PLAYBOOKS = {
     "authentication_failure": "brute-force",
     "suspicious_powershell": "suspicious-powershell",
     "malware_hash": "malware-hash",
+    "suspicious_network_connection": "suspicious-network-connection",
+    "phishing": "phishing",
 }
+_ARTIFACT_PLAYBOOKS = {"suspicious-network-connection", "phishing"}
 OBSERVATION_LABELS = {
     "brute-force": {
         "failures": "fallos de inicio de sesión",
@@ -95,7 +99,13 @@ class _Window(BaseModel):
 class _AlertInput(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
 
-    alert_category: Literal["authentication_failure", "suspicious_powershell", "malware_hash"]
+    alert_category: Literal[
+        "authentication_failure",
+        "suspicious_powershell",
+        "malware_hash",
+        "suspicious_network_connection",
+        "phishing",
+    ]
     source: Source = "json"
     rule: Label | None = None
     source_ip: IPvAnyAddress | None = None
@@ -136,24 +146,50 @@ def _read_alert(path: Path) -> tuple[bytes, dict, _AlertInput]:
     return raw, payload, _AlertInput.model_validate(payload)
 
 
+def _observation(playbook: str, step: str, content: dict) -> str | None:
+    if playbook == "suspicious-network-connection" and step == "capture":
+        count = len(content["analysis"]["findings"])
+        return (
+            f"La captura contiene {count} indicios de red referenciados por trama."
+            if count
+            else None
+        )
+    if playbook == "phishing" and step == "mail":
+        domains = len(content["sender_mismatches"])
+        dmarc = sum(
+            item["method"] == "dmarc" and item["result"] == "fail"
+            for item in content["authentication_claims"]
+        )
+        if domains or dmarc:
+            return (
+                f"El correo contiene {domains} discrepancias de dominio y "
+                f"{dmarc} declaraciones DMARC con resultado fail."
+            )
+        return None
+    label = OBSERVATION_LABELS.get(playbook, {}).get(step)
+    if label is None:
+        return None
+    count = len(content.get("events", content.get("matches", ())))
+    return f"La consulta registró {count} {label}."
+
+
 def _record_observations(conn: Connection, case_id: str, playbook: str) -> tuple[str, ...]:
-    descriptions = OBSERVATION_LABELS[playbook]
+    allowed = {"ok", "partial"} if playbook in _ARTIFACT_PLAYBOOKS else {"ok"}
     observed = []
     for entry in ledger.entries(conn, case_id):
-        if entry.entry_type != "playbook_step" or entry.content["status"] != "ok":
-            continue
-        label = descriptions.get(entry.content["step_id"])
-        if label is None:
+        if entry.entry_type != "playbook_step" or entry.content["status"] not in allowed:
             continue
         refs = entry.content["evidence_ids"]
         cited, _ = read_citations(conn, case_id, refs)
         for ref, content in cited.items():
-            count = len(content.get("events", content.get("matches", ())))
+            claim = _observation(playbook, entry.content["step_id"], content)
+            if claim is None:
+                continue
             result = cases.review_claim(
                 conn,
                 case_id,
                 {
-                    "claim": f"La consulta registró {count} {label}.",
+                    "claim": claim,
                     "kind": "observed",
                     "evidence_ids": [ref],
                     "entities": [],
@@ -225,11 +261,24 @@ def investigate_alert(
     logs: Sequence[Path],
     analyst: str,
     *,
+    artifact_path: Path | None = None,
     assess: bool = True,
     intel_providers: list[IntelProvider] | None = None,
 ) -> InvestigationRun:
     """Conserva los originales y ejecuta solo el playbook local incluido con el paquete."""
     raw, payload, inputs = _read_alert(alert_path)
+    playbook = PLAYBOOKS[inputs.alert_category]
+    if artifact_path is not None:
+        if playbook not in _ARTIFACT_PLAYBOOKS:
+            raise ValueError("--artifact se usa con suspicious_network_connection o phishing")
+        artifact_path = artifact_path.expanduser()
+        if not artifact_path.is_file():
+            raise ValueError("--artifact debe apuntar a un archivo regular")
+        if (
+            playbook == "suspicious-network-connection"
+            and artifact_path.stat().st_size > MAX_CAPTURE_BYTES
+        ):
+            raise ValueError("La captura supera el límite de 500 MB")
     case = cases.open_case(conn, analyst, DataPolicy.LOCAL)
     original = cases.add_artifact(conn, store, case.id, alert_path, contents=raw)
     item = Alert(
@@ -262,7 +311,13 @@ def investigate_alert(
             seen.add((log.id, parser))
 
     facts = payload | inputs.model_dump(mode="json")
-    playbook = PLAYBOOKS[inputs.alert_category]
+    if playbook in _ARTIFACT_PLAYBOOKS:
+        attached = (
+            cases.add_artifact(conn, store, case.id, artifact_path)
+            if artifact_path is not None
+            else None
+        )
+        facts["artifact_id"] = attached.id if attached else None
     if playbook == "malware-hash":
         # La calcula la aplicación: la alerta no puede traer su propia reputación.
         facts["reputation"] = _reputation(

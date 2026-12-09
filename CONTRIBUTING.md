@@ -332,6 +332,25 @@ que difieren. `--json` entrega el análisis completo. Un resultado parcial
 utilizable devuelve 0 y enumera las limitaciones. Los correos inválidos o
 mayores de 10 MiB devuelven 1 y los errores de acceso al archivo devuelven 2.
 
+#### Investigar una captura o un correo
+
+`soc investigate` acepta `--artifact` con una captura PCAP/PCAPNG para una
+alerta con `alert_category: suspicious_network_connection`, o con un archivo
+`.eml` para `alert_category: phishing`. La captura requiere el perfil
+`pcap` de Docker Compose activo. El correo se procesa localmente.
+
+```bash
+soc investigate alerta-red.json --artifact captura.pcapng --json
+soc investigate alerta-correo.json --artifact mensaje.eml --json
+```
+
+Los playbooks conservan el original y citan la evidencia por trama o parte
+MIME. En red recomiendan revisión por periodicidad, DNS anómalo o volumen de
+salida. En correo recomiendan revisión por discrepancias de dominio o un fallo
+DMARC declarado. Si falta el original o el análisis no aporta los registros
+requeridos, el caso queda esperando al analista. La evidencia registra que el
+contenido cifrado y las declaraciones de autenticación quedaron sin verificar.
+
 ### Evaluaciones de investigación
 
 Con las migraciones aplicadas y `SOC_DATABASE_URL` apuntando a una base de pruebas,

@@ -21,6 +21,7 @@ MAX_RESULT_BYTES = 1_048_576
 QUEUE_ROOT = Path("/home/soc/pcap")
 _JOB_ID = re.compile(r"[0-9]{20}-[0-9a-f]{32}")
 _CHUNK = 1024 * 1024
+_POLL_SECONDS = 0.25
 
 
 class CaptureStatus(StrEnum):
@@ -89,6 +90,30 @@ class PcapQueue:
             capture, _ = self._paths(job_id)
             path.replace(capture)
         return job_id
+
+    def analyze(self, source: BinaryIO, *, wait_seconds: int) -> CaptureResult:
+        """Encola una captura abierta, espera al ejecutor y libera la copia temporal."""
+        if os.fstat(source.fileno()).st_size > MAX_CAPTURE_BYTES:
+            return CaptureResult(CaptureStatus.TOO_LARGE)
+        if not (self.inbox.is_dir() and self.outbox.is_dir()):
+            raise RuntimeError("Cola de capturas inaccesible. Inicia el perfil pcap de Compose.")
+        deadline = time.monotonic() + wait_seconds
+        job_id = self.submit(source)
+        try:
+            while (result := self.result(job_id)) is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        "Venció la espera del análisis. Comprueba el ejecutor de TShark."
+                    )
+                time.sleep(min(_POLL_SECONDS, remaining))
+            if result.status == CaptureStatus.OK and result.analysis is None:
+                raise RuntimeError(
+                    "El ejecutor devolvió solo el conteo. Reconstruye la imagen de TShark."
+                )
+            return result
+        finally:
+            self.discard(job_id)
 
     def result(self, job_id: str) -> CaptureResult | None:
         """Lee un resultado completo. Devuelve None mientras esté pendiente."""

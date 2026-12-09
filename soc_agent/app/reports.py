@@ -48,6 +48,8 @@ _MESSAGES = {
         "unsupported": "Afirmaciones excluidas por falta de respaldo ({count}).",
         "collect": "Solicitar la telemetría requerida antes de cerrar el caso.",
         "escalation": "Revisar las condiciones de escalamiento con el analista.",
+        "encrypted_capture": "El contenido cifrado de la captura no se inspeccionó.",
+        "email_auth": "SPF, DKIM y DMARC se presentan como declaraciones del correo sin verificar.",
         "tool_gap": "Consulta con resultados parciales o sin resultado utilizable ({run}).",
         "tool_rejected": "Consulta rechazada. Motivo registrado en la entrada del ledger {seq}.",
     },
@@ -61,6 +63,8 @@ _MESSAGES = {
         "unsupported": "Claims excluded for lack of support ({count}).",
         "collect": "Request the required telemetry before closing the case.",
         "escalation": "Review the escalation conditions with the analyst.",
+        "encrypted_capture": "The encrypted contents of the capture were not inspected.",
+        "email_auth": "SPF, DKIM and DMARC are presented as unverified email declarations.",
         "tool_gap": "Query with partial or unusable results ({run}).",
         "tool_rejected": "Query rejected. The reason is recorded in ledger entry {seq}.",
     },
@@ -188,6 +192,11 @@ def build_incident_report(
         for message in entry.content.get("limitations", [])
     ]
     limitations.extend(gaps)
+    kinds = {item.kind for item in report_evidence.results}
+    if "pcap.analyze.output" in kinds:
+        limitations.append(messages["encrypted_capture"])
+    if "email.analyze.output" in kinds:
+        limitations.append(messages["email_auth"])
     limitations.extend(
         messages["tool_gap"].format(run=run.id)
         for run in report_evidence.queries

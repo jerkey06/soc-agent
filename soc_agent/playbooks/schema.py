@@ -15,7 +15,10 @@ FactPath = Annotated[str, Field(pattern=r"^[a-zA-Z_][\w-]*(\.[a-zA-Z_][\w-]*)*$"
 Scalar = str | int | bool | None
 
 # Capacidades defensivas aprobadas para este motor, aun si se registran otras herramientas.
-LOCAL_TOOLS = frozenset({"artifact.describe", "logs.query", "sigma.evaluate"})
+LOCAL_TOOLS = frozenset(
+    {"artifact.describe", "email.analyze", "logs.query", "pcap.analyze", "sigma.evaluate"}
+)
+_RECORD_TOOLS = frozenset({"logs.query", "pcap.analyze"})
 
 
 class FactRef(BaseModel):
@@ -72,8 +75,8 @@ class Step(BaseModel):
     def _validate_step(self) -> "Step":
         if self.required and self.model_selectable:
             raise ValueError("Un paso seleccionable por el modelo debe ser opcional")
-        if self.requires_records and (not self.required or self.tool != "logs.query"):
-            raise ValueError("requires_records exige un paso obligatorio de logs.query")
+        if self.requires_records and (not self.required or self.tool not in _RECORD_TOOLS):
+            raise ValueError("requires_records exige un paso obligatorio que devuelva registros")
         return self
 
 

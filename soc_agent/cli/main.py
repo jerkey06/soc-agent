@@ -471,15 +471,25 @@ def investigate(
             readable=True,
         ),
     ] = None,
+    artifact: Annotated[
+        Path | None,
+        typer.Option(
+            "--artifact",
+            help="Captura PCAP/PCAPNG o correo .eml del caso.",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+        ),
+    ] = None,
     json: Annotated[bool, typer.Option("--json", help="Salida JSON para automatización")] = False,
 ) -> None:
-    """Crea un caso local, ingiere los logs indicados y ejecuta el playbook de la alerta."""
+    """Crea un caso local y ejecuta el playbook de la alerta con los archivos indicados."""
     try:
         ws = workspace.Workspace.from_env()
         try:
             with ws.transaction() as conn:
                 result = investigations.investigate_alert(
-                    conn, ws.store, alert_path, log or (), _analyst()
+                    conn, ws.store, alert_path, log or (), _analyst(), artifact_path=artifact
                 )
         finally:
             ws.close()

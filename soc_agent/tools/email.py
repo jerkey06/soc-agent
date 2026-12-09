@@ -396,6 +396,10 @@ def analyze_stream(stream: BinaryIO, *, artifact_id: str | None = None) -> Email
             "artifact_id": data.artifact_id,
             "authentication_claims": len(data.authentication_claims),
             "authentication_verified": False,
+            "declared_dmarc_failures": sum(
+                claim.method == "dmarc" and claim.result == "fail"
+                for claim in data.authentication_claims
+            ),
             "sender_mismatches": len(data.sender_mismatches),
             "urls": len(data.urls),
             "attachments": len(data.attachments),

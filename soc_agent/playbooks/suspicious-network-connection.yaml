@@ -1,0 +1,15 @@
+id: suspicious-network-connection
+version: 1
+activation:
+  alert_category: suspicious_network_connection
+required_data: [artifact_id]
+steps:
+  - id: capture
+    tool: pcap.analyze
+    requires_records: true
+    args:
+      artifact_id: {from_fact: artifact_id}
+escalate_if:
+  - capture.beaconing > 0
+  - capture.anomalous_dns > 0
+  - capture.outbound_volume > 0

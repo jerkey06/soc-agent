@@ -6,6 +6,8 @@ _BUILTINS = {
     "brute-force": "brute-force.yaml",
     "suspicious-powershell": "suspicious-powershell.yaml",
     "malware-hash": "malware-hash.yaml",
+    "suspicious-network-connection": "suspicious-network-connection.yaml",
+    "phishing": "phishing.yaml",
 }
 
 

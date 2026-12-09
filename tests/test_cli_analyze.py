@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 
 from soc_agent.app import captures
 from soc_agent.cli.main import app
+from soc_agent.pcap import queue as queue_module
 from soc_agent.pcap import worker
 from soc_agent.pcap.models import CaptureAnalysis, DnsFinding
 from soc_agent.pcap.queue import CaptureResult, CaptureStatus, PcapQueue
@@ -74,7 +75,7 @@ def test_rejected_capture_returns_json_and_exit_one(capture, monkeypatch):
 
 def test_oversize_rejected_before_queue_write(capture, monkeypatch):
     path, queue = capture
-    monkeypatch.setattr(captures, "MAX_CAPTURE_BYTES", 3)
+    monkeypatch.setattr(queue_module, "MAX_CAPTURE_BYTES", 3)
     result = runner.invoke(app, ["analyze", str(path)])
     assert result.exit_code == 1
     assert "500 MB" in result.stderr
