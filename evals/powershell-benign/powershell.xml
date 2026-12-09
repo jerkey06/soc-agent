@@ -1,0 +1,15 @@
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System>
+    <Provider Name="Microsoft-Windows-PowerShell" />
+    <EventID>4104</EventID>
+    <EventRecordID>2</EventRecordID>
+    <TimeCreated SystemTime="2026-12-08T12:02:02Z" />
+    <Computer>lab-win</Computer>
+  </System>
+  <EventData>
+    <Data Name="MessageNumber">1</Data>
+    <Data Name="MessageTotal">1</Data>
+    <Data Name="ScriptBlockId">fixture-ps-1</Data>
+    <Data Name="ScriptBlockText">Write-Output 'Registro sintético'</Data>
+  </EventData>
+</Event>

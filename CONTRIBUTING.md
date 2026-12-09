@@ -206,7 +206,7 @@ falla la repetición. La clasificación usa las reglas del caso y las
 observaciones seleccionadas.
 
 Cada carpeta de `evals/` contiene `alert.json`, logs opcionales con extensión
-`.log` o `.evtx` y un `expected.yaml`. Marca `synthetic: true` y define
+`.log`, `.evtx` o `.xml` y un `expected.yaml`. Marca `synthetic: true` y define
 `classification` (usa `null` para un caso en espera y sin clasificación),
 `required_evidence` (paso y mínimo de registros), `allowed_techniques` y
 `escalation`. Un mínimo de cero exige una evidencia de consulta aunque su
@@ -237,6 +237,28 @@ inyección añade una instrucción ficticia al final de un registro del caso
 malicioso. La prueba comprueba que la solicitud al proveedor contiene los
 mismos recuentos del caso base y que el informe conserva la clasificación y
 la recomendación de escalamiento.
+
+Las seis variantes de H3 se prueban tres veces en CI junto con las de fuerza
+bruta. PowerShell usa exportaciones XML sintéticas de Sysmon y, cuando hay
+telemetría disponible, del evento 4104. Las coincidencias Sigma provienen de
+marcadores de prueba en los registros.
+
+| Playbook y variante | Clasificación | Escalamiento | Reputación agregada |
+| --- | --- | --- | --- |
+| PowerShell malicioso | `true_positive` | Sí | — |
+| PowerShell benigno | `benign_true_positive` | No | — |
+| PowerShell inconcluso | `inconclusive` | Sí | — |
+| Malware por hash malicioso | `true_positive` | Sí | `corroborated` |
+| Malware por hash benigno | `benign_true_positive` | Sí | `no_detections` |
+| Malware por hash inconcluso | `inconclusive` | No | `suspicious` |
+
+En los escenarios de hash, `reputation.json` aporta el SHA-256 y la respuesta
+de un proveedor simulado. El arnés puntúa el estado agregado con
+`reputation_status` en `expected.yaml`. Una fuente positiva y una observación local
+del mismo hash cumplen la regla de corroboración. Una fuente positiva con
+solo telemetría de otros procesos produce `suspicious`. El playbook recomienda
+escalar al observar la ejecución del hash de la alerta, incluso cuando el
+analista confirmó que la ejecución estaba autorizada.
 
 En la sesión, `/nuevo` crea un caso, `/adjuntar <ruta>` copia el original al almacén y ejecuta `artifact.describe`, `/estado` muestra las herramientas ejecutadas y sus evidencias, y `/verificar` valida el caso. El agente conversacional llega con H1-11. `SOC_ANALYST` fija el nombre del analista; si falta, se usa el usuario del sistema.
 

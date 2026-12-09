@@ -1,0 +1,15 @@
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System>
+    <Provider Name="Microsoft-Windows-Sysmon" />
+    <EventID>1</EventID>
+    <EventRecordID>1</EventRecordID>
+    <TimeCreated SystemTime="2026-12-08T12:02:01Z" />
+    <Computer>lab-win</Computer>
+  </System>
+  <EventData>
+    <Data Name="Image">C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe</Data>
+    <Data Name="ProcessId">3040</Data>
+    <Data Name="User">LAB\operador</Data>
+    <Data Name="CommandLine">powershell.exe -File C:\Lab\inventario.ps1</Data>
+  </EventData>
+</Event>

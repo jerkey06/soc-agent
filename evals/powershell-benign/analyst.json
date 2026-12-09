@@ -1,0 +1,7 @@
+{
+  "authorization": "authorized",
+  "steps": [
+    "script_blocks"
+  ],
+  "reason": "La ventana forma parte de un inventario autorizado."
+}

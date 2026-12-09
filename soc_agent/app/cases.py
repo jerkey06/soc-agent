@@ -32,6 +32,7 @@ from soc_agent.observability import log_context
 from soc_agent.playbooks.schema import StepSelection, load_playbook
 from soc_agent.storage.tables import artifact, evidence, investigation, tool_run
 from soc_agent.tools.contract import ToolResult
+from soc_agent.tools.intel import IntelProvider
 
 log = logging.getLogger(__name__)
 
@@ -147,9 +148,12 @@ def run_tool(
     case_id: str,
     tool_name: str,
     arguments: dict[str, Any],
+    *,
+    intel_providers: list[IntelProvider] | None = None,
 ) -> ToolResult:
     _writable(conn, case_id)
-    return ToolRunner(default_registry(), store).run(conn, case_id, tool_name, arguments)
+    runner = ToolRunner(default_registry(), store, intel_providers=intel_providers)
+    return runner.run(conn, case_id, tool_name, arguments)
 
 
 def case_status(conn: Connection, case_id: str) -> CaseStatus:

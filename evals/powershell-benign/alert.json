@@ -1,0 +1,10 @@
+{
+  "alert_category": "suspicious_powershell",
+  "source": "laboratorio-sintetico",
+  "rule": "Actividad PowerShell",
+  "target_host": "lab-win",
+  "window": {
+    "start": "2026-12-08T12:00:00Z",
+    "end": "2026-12-08T12:10:00Z"
+  }
+}
