@@ -187,6 +187,32 @@ la autorización de la actividad. La investigación se ejecuta localmente.
 `soc report` imprime el JSON validado. Si falla una validación bloqueante, imprime
 el error en stderr y devuelve el código 2.
 
+#### Logs web, de aplicaciones y de Wazuh
+
+`soc investigate` acepta varios `--log` en la misma ejecución. Cada original
+conserva su parser y versión, cantidad de eventos, SHA-256 de la ingesta y
+registros omitidos en el ledger.
+
+- **Web.** Common y Combined Log Format, como en los accesos de Apache y Nginx.
+  Extrae cliente, usuario, método, destino, estado HTTP, tamaño y los campos
+  adicionales de Combined. [Formato de accesos de Apache](https://httpd.apache.org/docs/current/logs.html)
+- **Aplicaciones.** JSON con un objeto, un arreglo o un objeto por línea, y CSV
+  UTF-8 separado por comas con cabecera. Cada registro requiere una fecha y hora
+  ISO 8601 en `timestamp`, `@timestamp` o `time`. Puede aportar `host`,
+  `user`, `src_ip`, `dst_ip`, `process`, `status`, `service`, `level`
+  y `message`. Un timestamp sin zona queda marcado como UTC supuesto.
+- **Wazuh.** JSON exportado del gestor o indexador, incluidos JSON por línea,
+  arreglos y resultados `hits.hits` con `_source`. Se reconoce por sus
+  metadatos en el inicio del archivo. Para fijar el formato manualmente,
+  usa el sufijo `.wazuh.json`. [Alertas de Wazuh](https://documentation.wazuh.com/current/user-manual/manager/alert-management.html)
+
+Las referencias usan la línea física inicial en CSV, el número de línea en
+logs web y JSON por línea, y el índice del registro en documentos o resultados
+de búsqueda. Los documentos JSON tienen un límite de 16 MiB. Las líneas
+individuales y los registros CSV se limitan a 256 KiB. Si un CSV pierde su
+estructura de comillas, se conserva lo que ya se leyó y se indica dónde se
+detuvo la ingesta.
+
 ### Ejecutor aislado de capturas
 
 Activa el perfil `pcap` de Compose para arrancar el ejecutor de TShark.
