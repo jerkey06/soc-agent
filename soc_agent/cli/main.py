@@ -19,7 +19,16 @@ from rich.text import Text
 from soc_agent import observability
 from soc_agent.app import assets as assets_uc
 from soc_agent.app import attack as attack_app_uc
-from soc_agent.app import captures, cases, emails, investigations, models, reports, workspace
+from soc_agent.app import (
+    captures,
+    cases,
+    config,
+    emails,
+    investigations,
+    models,
+    reports,
+    workspace,
+)
 from soc_agent.app import corrections as corrections_app
 from soc_agent.app import intel as intel_app
 from soc_agent.app import review as review_app
@@ -83,6 +92,7 @@ def main(ctx: typer.Context) -> None:
     Sin comando abre la sesión interactiva.
     """
     try:
+        config.load()  # antes que nada lea el entorno
         observability.configure()
     except (ValueError, OSError) as e:
         _fail(e)

@@ -12,6 +12,12 @@ from soc_agent.storage.tables import investigation
 CASE_ID = "INC-TEST-1"
 
 
+@pytest.fixture(autouse=True)
+def _no_user_config(tmp_path, monkeypatch):
+    """Las pruebas nunca leen el config.toml real de quien las ejecuta."""
+    monkeypatch.setenv("SOC_CONFIG_FILE", str(tmp_path / "sin-config.toml"))
+
+
 @pytest.fixture(scope="session")
 def engine():
     url = os.environ.get("SOC_DATABASE_URL")
