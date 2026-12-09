@@ -36,6 +36,7 @@ conclusión respaldada por evidencia verificable e informes firmados.**
 - [Por qué SOC Agent](#por-qué-soc-agent)
 - [Características](#características)
 - [Cómo funciona](#cómo-funciona)
+- [En acción](#en-acción)
 - [Inicio rápido](#inicio-rápido)
 - [Uso](#uso)
 - [Playbooks incluidos](#playbooks-incluidos)
@@ -123,6 +124,38 @@ stateDiagram-v2
     CERRADA --> [*]
     ESCALADA --> [*]
 ```
+
+## En acción
+
+Capturas reales de un caso de fuerza bruta SSH con el escenario sintético
+[`evals/brute-force-malicious`](evals/brute-force-malicious/) y el activo `lab-ssh` marcado
+como crítico en el inventario.
+
+**1. Investigar.** El playbook consulta los logs, guarda cada resultado como evidencia y
+recomienda escalar: hubo un acceso exitoso después de los fallos y el activo es crítico. Sin
+confirmación de autorización, la clasificación queda `inconclusive`: la herramienta no supone.
+
+<img src="docs/img/cli-investigate.svg" alt="Salida de soc investigate: caso INC-00001 analizado, tres consultas con su evidencia y dos motivos de escalamiento" width="100%">
+
+**2. Revisar.** El analista confirma que el acceso no estaba autorizado, corrige la clasificación
+y la severidad con su justificación, y escala el caso. La corrección queda en el ledger.
+
+<img src="docs/img/cli-review.svg" alt="Salida de soc review: evaluación corregida a true_positive con severidad alta y caso escalado" width="100%">
+
+**3. Verificar.** La cadena del ledger, los originales y la firma Ed25519 de la versión final
+se comprueban de nuevo.
+
+<img src="docs/img/cli-verify.svg" alt="Salida de soc verify: caso íntegro, 25 entradas del ledger, 2 artefactos y versión final firmada" width="100%">
+
+**4. Informe.** PDF con las 15 secciones: cada hallazgo cita su evidencia y su entrada del
+ledger, cada original aparece con su SHA-256 y los IOC salen desactivados (`auth[.]log`).
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/informe-resumen.png" alt="Primera página del informe PDF: información del documento, resumen ejecutivo y clasificación"></td>
+    <td width="50%"><img src="docs/img/informe-evidencias.png" alt="Página del informe PDF con hallazgos, referencias de evidencia y originales con su SHA-256"></td>
+  </tr>
+</table>
 
 ## Inicio rápido
 
