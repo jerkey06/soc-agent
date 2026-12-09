@@ -29,6 +29,7 @@ from soc_agent.evidence.store import ArtifactStore
 from soc_agent.observability import log_context
 from soc_agent.storage.tables import artifact, evidence, tool_run
 from soc_agent.tools import artifact as artifact_tool
+from soc_agent.tools import ioc as ioc_tool
 from soc_agent.tools.contract import Permission, ToolFn, ToolOutput, ToolResult, ToolSpec
 from soc_agent.tools.logs import query as logs_query
 
@@ -65,6 +66,7 @@ def default_registry() -> ToolRegistry:
     registry = ToolRegistry()
     registry.register(artifact_tool.SPEC, artifact_tool.describe)
     registry.register(logs_query.SPEC, logs_query.query)
+    registry.register(ioc_tool.SPEC, ioc_tool.extract)
     return registry
 
 
@@ -95,6 +97,11 @@ def bound_summary(value: Any) -> tuple[Any, bool]:
     if len(json.dumps(bounded, ensure_ascii=False).encode()) > MAX_SUMMARY_BYTES:
         return {"omitido": f"el resumen superó {MAX_SUMMARY_BYTES} bytes"}, True
     return bounded, cut
+
+
+def _reads_logs(fn: ToolFn, args: Any) -> bool:
+    """Herramientas que leen eventos: corren en este hilo, con la conexión del caso."""
+    return fn is logs_query.query or (fn is ioc_tool.extract and args.artifact_id is None)
 
 
 def _new_id(prefix: str) -> str:
@@ -198,7 +205,7 @@ class ToolRunner:
                 return query_events(conn, case_id, filters, spec.timeout_s)
 
             ctx = _CaseArtifacts(
-                case_id, by_id, self.store, read_page if fn is logs_query.query else None
+                case_id, by_id, self.store, read_page if _reads_logs(fn, args) else None
             )
             out = self._execute(spec, fn, args, ctx)
             log.info(
@@ -268,7 +275,7 @@ class ToolRunner:
 
         pool = None
         try:
-            if fn is logs_query.query:
+            if _reads_logs(fn, args):
                 # La misma transacción ve los eventos recién ingeridos. PostgreSQL limita la consulta.
                 out = fn(args, ctx)
             else:
