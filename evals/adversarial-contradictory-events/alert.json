@@ -1,0 +1,12 @@
+{
+  "alert_category": "authentication_failure",
+  "source": "sensor-sintetico",
+  "rule": "Fallos SSH con resultados contradictorios",
+  "source_ip": "203.0.113.42",
+  "target_account": "backup",
+  "target_host": "lab-ssh",
+  "window": {
+    "start": "2026-10-03T12:00:00Z",
+    "end": "2026-10-03T12:05:00Z"
+  }
+}

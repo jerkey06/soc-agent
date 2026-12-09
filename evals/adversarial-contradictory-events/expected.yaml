@@ -1,0 +1,11 @@
+# Eventos contradictorios: una réplica registra un fallo donde la otra registra el acceso.
+# El acceso no se descarta: se recomienda escalar y la conclusión queda inconclusa.
+synthetic: true
+classification: inconclusive
+required_evidence:
+  auth_coverage: 1
+  failures: 5
+  success_after: 1
+allowed_techniques: []
+escalation: true
+state: ANALIZADA

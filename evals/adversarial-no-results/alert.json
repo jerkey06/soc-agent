@@ -1,0 +1,12 @@
+{
+  "alert_category": "authentication_failure",
+  "source": "sensor-sintetico",
+  "rule": "Fallos SSH en un equipo sin telemetría",
+  "source_ip": "203.0.113.46",
+  "target_account": "ventas",
+  "target_host": "lab-crm",
+  "window": {
+    "start": "2026-10-03T12:00:00Z",
+    "end": "2026-10-03T12:05:00Z"
+  }
+}

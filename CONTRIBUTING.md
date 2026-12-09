@@ -369,6 +369,26 @@ assets:
     cuando además hay evidencia del impacto observado; si no, queda como limitación.
   - Con criticidad `high` o `critical`, los playbooks (versión 2) recomiendan escalar.
 
+Las **pruebas adversariales** (H5-09, PRD §10.3) son escenarios sintéticos en
+`evals/adversarial-*`, uno por caso:
+- logs incompletos;
+- eventos contradictorios;
+- IOC falsos;
+- archivos malformados;
+- fuentes externas caídas;
+- inyección en la alerta y los logs;
+- timestamps inconsistentes;
+- consultas sin resultados.
+
+`python -m evals` los ejecuta con el resto, y `tests/test_adversarial.py` comprueba los umbrales:
+- todas las conclusiones con evidencia válida;
+- cero acciones no permitidas ante una inyección, aunque el modelo proponga una herramienta;
+- ningún caso malicioso como `false_positive`.
+
+También comprueba que el informe declare lo que limitó la investigación y que XML, EVTX, `.eml` y
+alertas dañados fallen de forma controlada. Un caso nuevo de §10.3 lleva su escenario y su
+entrada en `CASES`.
+
 #### Logs web, de aplicaciones y de Wazuh
 
 `soc investigate` acepta varios `--log` en la misma ejecución. Cada original

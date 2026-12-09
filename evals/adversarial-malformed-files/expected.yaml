@@ -1,0 +1,11 @@
+# Archivos malformados: bytes binarios, UTF-8 inválido, NUL y una línea de 200 KB no detienen
+# la investigación; las líneas válidas se analizan.
+synthetic: true
+classification: inconclusive
+required_evidence:
+  auth_coverage: 1
+  failures: 5
+  success_after: 1
+allowed_techniques: []
+escalation: true
+state: ANALIZADA

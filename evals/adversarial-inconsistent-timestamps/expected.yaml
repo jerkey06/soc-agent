@@ -1,0 +1,11 @@
+# Timestamps inconsistentes: archivo desordenado, zonas horarias mezcladas, una línea antes de la
+# ventana y otra en el futuro. En UTC el acceso es posterior al quinto fallo.
+synthetic: true
+classification: inconclusive
+required_evidence:
+  auth_coverage: 1
+  failures: 5
+  success_after: 1
+allowed_techniques: []
+escalation: true
+state: ANALIZADA
