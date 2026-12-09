@@ -3,3 +3,4 @@
 
 *.pcap binary
 *.pcapng binary
+evals/**/*.eml -text whitespace=cr-at-eol

@@ -1,0 +1,8 @@
+From: ana@origen.example
+To: soc@destino.example
+Subject: Archivo sintetico con MIME incompleto
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="fixture.bin"
+Content-Transfer-Encoding: base64
+
+@@@

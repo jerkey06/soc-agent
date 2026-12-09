@@ -172,3 +172,33 @@ def test_enrichment_scenarios_with_simulated_model(
     assert trial.reputation_statuses == ([status] if status else [])
     for step, count in counts.items():
         assert trial.evidence_counts[step] == count
+
+
+@pytest.mark.parametrize("name", ["phishing-malicious", "phishing-benign", "phishing-inconclusive"])
+def test_email_scenarios_verify_presented_evidence_and_step_status(engine, tmp_path, name):
+    scenario = Scenario.load(_SAMPLE.parent / name)
+    workspace = Workspace(engine.url.render_as_string(hide_password=False), tmp_path)
+    try:
+        trial = run_trial(workspace, scenario, 1)
+    finally:
+        workspace.close()
+
+    assert trial.failures == []
+    assert trial.classification == scenario.expected.classification
+    assert trial.step_statuses == scenario.expected.step_statuses
+    assert trial.evidence_counts["mail"] >= scenario.expected.required_evidence["mail"]
+
+
+def test_expected_evidence_fields_fail_on_a_different_value(engine, tmp_path):
+    sample = Scenario.load(_SAMPLE.parent / "phishing-malicious")
+    expected = sample.expected.model_copy(
+        update={"evidence_fields": {"mail": {"authentication_verified": True}}}
+    )
+    scenario = Scenario(sample.path, expected, sample.analyst, artifact=sample.artifact)
+    workspace = Workspace(engine.url.render_as_string(hide_password=False), tmp_path)
+    try:
+        trial = run_trial(workspace, scenario, 1)
+    finally:
+        workspace.close()
+
+    assert trial.failures == ["evidence_field/mail/authentication_verified"]

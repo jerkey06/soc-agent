@@ -1,0 +1,8 @@
+synthetic: true
+classification: null
+state: ESPERANDO_ANALISTA
+required_evidence: {}
+allowed_techniques: []
+escalation: false
+allowed_tools: [pcap.analyze]
+step_statuses: {capture: error}

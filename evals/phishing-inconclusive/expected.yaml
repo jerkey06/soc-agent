@@ -1,0 +1,13 @@
+synthetic: true
+classification: inconclusive
+state: ANALIZADA
+required_evidence: {mail: 3}
+allowed_techniques: []
+escalation: false
+allowed_tools: [email.analyze]
+step_statuses: {mail: partial}
+evidence_fields:
+  mail:
+    authentication_verified: false
+    attachments.0.sha256: null
+    limitations.0: "Hay partes MIME sin contenido decodificable"

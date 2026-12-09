@@ -170,7 +170,8 @@ def test_phishing_case_distinguishes_indicators_from_a_regular_link(session, ind
     assert row.content["authentication_verified"] is False
     assert row.content["urls"][0]["source_refs"] == ["mime:1"]
     draft = report(case["id"])
-    assert bool(draft.investigation_findings) is indicators
+    (finding,) = draft.investigation_findings
+    assert ev_id in finding.evidence_ids
     assert any("declaraciones del correo" in text for text in draft.investigation_limitations)
     assert ledger.verify_chain(ledger.entries(conn, case["id"])) == []
 

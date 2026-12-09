@@ -1,0 +1,5 @@
+{
+  "alert_category": "phishing",
+  "source": "synthetic-h4",
+  "rule": "Evaluación sintética de correo"
+}

@@ -1,0 +1,24 @@
+From: Analista <ana@origen.example>
+Reply-To: ana@respuesta.example
+To: soc@destino.example
+Subject: Mensaje =?utf-8?q?sint=C3=A9tico?= de prueba
+Date: Tue, 08 Dec 2026 12:00:00 +0000
+Authentication-Results: mx.example; dmarc=fail
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="synthetic-eval-part"
+
+--synthetic-eval-part
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Dato de referencia sintético: https://mensaje.example/aviso
+
+--synthetic-eval-part
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="fixture.bin"
+MIME-Version: 1.0
+
+c3ludGhldGljIGF0dGFjaG1lbnQgZm9yIGV2aWRlbmNlIG9ubHkK
+
+--synthetic-eval-part--

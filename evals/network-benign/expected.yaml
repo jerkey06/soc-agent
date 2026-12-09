@@ -1,0 +1,15 @@
+synthetic: true
+classification: benign_true_positive
+state: ANALIZADA
+required_evidence: {capture: 6}
+allowed_techniques: []
+escalation: false
+allowed_tools: [pcap.analyze]
+step_statuses: {capture: ok}
+evidence_fields:
+  capture:
+    analysis.findings: []
+    analysis.http.0.packet: 3
+    analysis.http.0.path: "/status"
+    analysis.tls.0.server_name: "tls.example"
+    analysis.encrypted_payload_inspected: false

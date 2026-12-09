@@ -1,0 +1,7 @@
+{
+  "authorization": "authorized",
+  "steps": [
+    "capture"
+  ],
+  "reason": "La etiqueta sintética del escenario identifica esta actividad como autorizada."
+}

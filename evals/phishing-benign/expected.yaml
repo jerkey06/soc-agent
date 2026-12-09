@@ -1,0 +1,15 @@
+synthetic: true
+classification: benign_true_positive
+state: ANALIZADA
+required_evidence: {mail: 6}
+allowed_techniques: []
+escalation: false
+allowed_tools: [email.analyze]
+step_statuses: {mail: ok}
+evidence_fields:
+  mail:
+    authentication_verified: false
+    authentication_claims.0.result: "pass"
+    sender_mismatches: []
+    urls.0.source_refs: ["mime:1"]
+    attachments: []

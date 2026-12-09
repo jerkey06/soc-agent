@@ -353,12 +353,23 @@ contenido cifrado y las declaraciones de autenticación quedaron sin verificar.
 
 ### Evaluaciones de investigación
 
-Con las migraciones aplicadas y `SOC_DATABASE_URL` apuntando a una base de pruebas,
-ejecuta desde la raíz del repositorio:
+Con el entorno Python instalado, las migraciones aplicadas y
+`SOC_DATABASE_URL` apuntando a una base de pruebas, puedes ejecutar un
+escenario desde la raíz del repositorio:
 
 ```bash
-python -m evals --repeat 3
+python -m evals --scenario auth-smoke --repeat 3
 python -m evals --scenario auth-smoke --live --repeat 3
+```
+
+La suite completa usa el perfil `pcap` para ejecutar los casos de red
+contra el TShark aislado. Desde la raíz, con las variables de Compose configuradas:
+
+```bash
+docker compose --profile pcap up -d --build tshark
+docker compose --profile pcap run --rm --build -T \
+  -v "$PWD/evals:/eval-run/evals:ro" -w /eval-run \
+  app python -m evals --repeat 3
 ```
 
 El modo predeterminado usa las observaciones deterministas del playbook. El
@@ -371,12 +382,21 @@ devuelve una selección de observaciones. Cualquier propuesta de herramienta
 falla la repetición. La clasificación usa las reglas del caso y las
 observaciones seleccionadas.
 
-Cada carpeta de `evals/` contiene `alert.json`, logs opcionales con extensión
-`.log`, `.evtx` o `.xml` y un `expected.yaml`. Marca `synthetic: true` y define
-`classification` (usa `null` para un caso en espera y sin clasificación),
-`required_evidence` (paso y mínimo de registros), `allowed_techniques` y
-`escalation`. Un mínimo de cero exige una evidencia de consulta aunque su
-resultado esté vacío. `allowed_tools` admite por defecto solo `logs.query`.
+Cada carpeta de `evals/` contiene `alert.json` y `expected.yaml`. Puede
+incluir logs `.log`, `.evtx` o `.xml` y un artefacto `.eml`, `.pcap` o
+`.pcapng`. Las variantes de red y phishing cubren actividad maliciosa
+etiquetada, actividad autorizada y evidencia inconclusa. Las capturas usan
+las mismas tramas sintéticas que las muestras de TShark.
+
+`expected.yaml` marca `synthetic: true` y define `classification`
+(`null` para un caso en espera), `required_evidence`, `allowed_techniques`
+y `escalation`. Un mínimo de cero exige que exista la evidencia aunque
+su resultado esté vacío. Para capturas se cuentan los paquetes y para
+correos se cuentan las cabeceras. `allowed_tools` admite por defecto solo
+`logs.query`. También puede fijar el `state` del caso, los
+`step_statuses` y los `evidence_fields` que deben aparecer en la evidencia
+exportada. Los campos se indican con rutas separadas por puntos, como
+`analysis.findings.1.packets`.
 Un `analyst.json` opcional aporta una adjudicación sintética independiente
 con `authorization` (`authorized` o `unauthorized`), `steps` y `reason`.
 Los pasos adjudicados deben tener evidencia verificable con registros.
