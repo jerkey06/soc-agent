@@ -336,6 +336,42 @@ export SOC_SIGNING_KEY=~/.config/soc/firma.pem
 la `.pub`. Si un caso aprobado no tiene firma, o la firma no se puede comprobar, `verify` falla.
 No subas nunca la clave privada al repositorio (`*.pem` está en `.gitignore`).
 
+`soc api` levanta la **API local** (H5-10, diseño técnico §8). Expone los mismos casos de uso
+que la CLI, sobre la capa `app`:
+- Solo escucha en loopback (`127.0.0.1` por omisión, puerto 8765) y rechaza otros `Host`.
+- Exige `Authorization: Bearer <SOC_API_TOKEN>`, con un token de 32 caracteres o más.
+- Las revisiones se registran con el analista de `SOC_ANALYST`.
+- No tiene CORS ni `/docs`; el esquema está en `/api/v1/openapi.json`.
+
+```bash
+export SOC_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+soc api
+curl -H "Authorization: Bearer $SOC_API_TOKEN" http://127.0.0.1:8765/api/v1/cases
+curl -H "Authorization: Bearer $SOC_API_TOKEN" -F alert=@alert.json -F logs=@auth.log      http://127.0.0.1:8765/api/v1/cases
+```
+
+| Método y ruta (`/api/v1`) | CLI |
+| --- | --- |
+| `GET /playbooks` | `soc playbooks list` |
+| `GET /cases`, `GET /cases/{id}` | `soc cases` |
+| `POST /cases` (multipart: `alert`, `logs`, `artifact`) | `soc investigate` |
+| `GET /cases/{id}/reviews`, `POST /cases/{id}/reviews` | `soc review` |
+| `POST /cases/{id}/reports` (`format`: json, pdf o docx; `language`) | `soc report` |
+| `GET /cases/{id}/integrity` | `soc verify` |
+| `POST /intel/lookup` | `soc reputation` |
+
+Los errores devuelven `{"detail": ...}`:
+
+| Código | Causa |
+| --- | --- |
+| 401 | Falta el token o no es válido |
+| 404 | No existe el caso |
+| 409 | El cambio de estado no está permitido |
+| 422 | Los datos no son válidos o el informe no supera la validación (incluye `issues`) |
+| 503 | Falta configuración |
+
+La sesión interactiva (`POST /cases/{id}/messages`) queda para cuando exista la web.
+
 `soc corrections` consulta las correcciones de los analistas (H5-08, PRD §5.10): caso, fecha,
 analista, regla corregida, valores anterior y nuevo, y justificación, de la más reciente a la
 más antigua. Se filtra con `--regla`, `--analista` y `--caso`, y `--json` añade los patrones.
