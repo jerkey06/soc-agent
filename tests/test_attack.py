@@ -273,6 +273,12 @@ def test_parse_bundle_reads_log_sources_of_current_strategies():
     assert parse_bundle(json.dumps(older).encode()).log_sources == ()  # anterior a v18
 
 
+def test_parser_names_in_the_coverage_table_exist():
+    from soc_agent.core.ingest import PARSERS
+
+    assert set(attack.PARSER_COMPONENTS) <= set(PARSERS)
+
+
 def test_missing_telemetry_skips_what_the_case_already_has(conn, tmp_path):
     assert attack.missing_telemetry(conn, CASE_ID) == ([], [])  # sin mapeos
     attack.load_catalog(conn, parse_bundle(bundle()))

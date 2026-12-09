@@ -322,7 +322,9 @@ def covered_components(conn: Connection, case_id: str) -> frozenset[str]:
     parsers = conn.execute(
         sa.select(event.c.parser).where(event.c.investigation_id == case_id).distinct()
     ).scalars()
-    return frozenset().union(*(PARSER_COMPONENTS.get(p, frozenset()) for p in parsers))
+    # Los eventos guardan el parser con su versión (linux_auth@1).
+    names = {p.partition("@")[0] for p in parsers}
+    return frozenset().union(*(PARSER_COMPONENTS.get(n, frozenset()) for n in names))
 
 
 def missing_telemetry(
