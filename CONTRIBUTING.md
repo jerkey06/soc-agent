@@ -49,6 +49,50 @@ CREATE ROLE soc_app_user LOGIN PASSWORD '<clave>' IN ROLE soc_app;
 
 Toda migración que cree una tabla debe dar sus permisos a `soc_app` (ver `0002`).
 
+### Respaldo y restauración
+
+Instala los clientes `pg_dump` y `pg_restore` de la misma versión mayor que
+PostgreSQL y deja ambos en `PATH`. Ejecuta el script con las dependencias del
+proyecto y con acceso al almacén de originales, también si está en un volumen de
+Compose. Usa `SOC_DATABASE_URL` del propietario de la base y `SOC_ARTIFACT_DIR`
+del almacén del mismo despliegue.
+
+```bash
+python scripts/backup.py backup ./respaldo-soc
+```
+
+El destino debe ser un directorio nuevo, con su carpeta superior ya creada.
+Conserva juntos `database.dump`, `artifacts/` (si hay originales) y
+`manifest.json`. El manifiesto registra tamaño y SHA-256. La base y el inventario de
+artefactos comparten una instantánea. La copia incluye solo originales referenciados
+por esa instantánea, deduplicados por hash. Mantén el almacén sin podas mientras
+se ejecuta el respaldo. Guarda el conjunto con acceso restringido. Conserva las
+claves de firma por separado.
+
+Para restaurar, usa un respaldo de confianza y provisiona una base PostgreSQL
+vacía e independiente con los roles del despliegue. En Compose, la inicialización
+de la base crea `soc_app` y `soc_app_user`. Evita arrancar la aplicación o ejecutar
+migraciones en el destino antes de restaurar. Cambia `SOC_DATABASE_URL` a la base
+vacía y `SOC_ARTIFACT_DIR` a una ruta nueva fuera del respaldo.
+
+```bash
+python scripts/backup.py restore ./respaldo-soc
+soc cases
+soc verify INC-00142
+```
+
+Tras restaurar, usa el usuario regular de la aplicación y el ID de un caso
+restaurado. Para verificar casos aprobados, configura `SOC_SIGNING_PUBLIC_KEY`
+con la clave pública original. La restauración valida primero los archivos y
+ejecuta `pg_restore` en una transacción. Si se interrumpe abruptamente, comprueba
+el estado del destino y repite la prueba en una base vacía y una ruta nueva.
+
+La prueba integral se activa con `SOC_BACKUP_TEST_URL` y
+`SOC_RESTORE_TEST_URL`. Apunta a dos bases vacías y desechables, con permiso
+para migrar la primera y el rol `soc_app` provisionado en la segunda.
+Ejecuta `python -m pytest tests/test_backup.py` en un entorno con los clientes
+PostgreSQL.
+
 ### CLI
 
 `soc` lee su configuración del entorno: `SOC_DATABASE_URL` (usuario de `soc_app`) y `SOC_ARTIFACT_DIR` (raíz del almacén de originales).
