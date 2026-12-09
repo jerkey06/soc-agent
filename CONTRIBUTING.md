@@ -146,9 +146,25 @@ y una ventana con inicio inclusivo y fin exclusivo.
 }
 ```
 
-Repite `--log` para adjuntar varios originales. Los archivos `.evtx` usan el parser
-de Windows Security y el resto usa el parser de autenticación Linux. Solo se
-adjuntan los archivos indicados en la línea de comandos. Si faltan datos de la
+`alert_category` elige el playbook:
+
+| `alert_category` | Playbook | Datos que necesita |
+| --- | --- | --- |
+| `authentication_failure` | `brute-force` | `source_ip`, `target_account`, `target_host`, `window` |
+| `suspicious_powershell` | `suspicious-powershell` | `target_host`, `window` |
+| `malware_hash` | `malware-hash` | `file_hash` (MD5, SHA-1 o SHA-256), `target_host`, `window` |
+
+Repite `--log` para adjuntar varios originales. Los archivos `.evtx` y `.xml` usan el parser
+del proveedor de su primer registro: Seguridad, Sysmon o PowerShell; el resto usa el parser
+de autenticación Linux. Solo se adjuntan los archivos indicados en la línea de comandos.
+
+- `suspicious-powershell` exige creación de procesos de Sysmon en la ventana, lee los bloques
+  4104 y evalúa las reglas Sigma curadas. Una coincidencia de nivel alto recomienda escalar.
+- `malware-hash` exige creación de procesos de Sysmon y busca ejecuciones del hash en el host.
+  Antes consulta el hash, nunca el archivo, en los proveedores de `SOC_INTEL_PROVIDERS`;
+  sin proveedores la reputación queda como `unverified`. La reputación es `corroborated`
+  solo con dos fuentes: dos proveedores, o uno y la presencia del hash en los eventos del
+  caso. Una ejecución del hash o la reputación corroborada recomiendan escalar. Si faltan datos de la
 alerta o registros de autenticación en el alcance consultado, el caso queda en
 `ESPERANDO_ANALISTA` y la salida indica el motivo. Los hallazgos incluyen citas.
 Un acceso correcto después de los fallos recomienda escalar para revisión.

@@ -1,4 +1,4 @@
-"""Abre un caso local desde una alerta y ejecuta el playbook de autenticación."""
+"""Abre un caso local desde una alerta y ejecuta el playbook de su categoría."""
 
 import json
 import secrets
@@ -14,6 +14,7 @@ from pydantic import (
     ConfigDict,
     IPvAnyAddress,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 from sqlalchemy.engine import Connection
@@ -30,11 +31,32 @@ from soc_agent.evidence.store import ArtifactStore
 from soc_agent.playbooks import builtin_definition, builtin_ids
 from soc_agent.playbooks.schema import load_playbook
 from soc_agent.storage.tables import alert
-from soc_agent.tools.logs import linux_auth, windows_security
+from soc_agent.tools.ioc import ioc_id
+from soc_agent.tools.logs import linux_auth, powershell, sysmon, windows_security
 
 _MAX_ALERT_BYTES = 1024 * 1024
 Source = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
+FileHash = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        pattern=r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$",
+    ),
+]
+# Categoría de la alerta → playbook incluido con el paquete.
+PLAYBOOKS = {
+    "authentication_failure": "brute-force",
+    "suspicious_powershell": "suspicious-powershell",
+    "malware_hash": "malware-hash",
+}
+# Proveedor del log de Windows → parser. Sin proveedor reconocido, Seguridad.
+_WINDOWS_PARSERS = {
+    windows_security.PROVIDER: windows_security.NAME,
+    sysmon.PROVIDER: sysmon.NAME,
+    powershell.PROVIDER: powershell.NAME,
+}
+_WINDOWS_SUFFIXES = {".evtx", ".xml"}
 
 
 class _Window(BaseModel):
@@ -53,14 +75,20 @@ class _Window(BaseModel):
 class _AlertInput(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
 
-    alert_category: Literal["authentication_failure"]
+    alert_category: Literal["authentication_failure", "suspicious_powershell", "malware_hash"]
     source: Source = "json"
     rule: Label | None = None
     source_ip: IPvAnyAddress | None = None
     target_account: Label | None = None
     target_host: Label | None = None
+    file_hash: FileHash | None = None
     detected_at: AwareDatetime | None = None
     window: _Window | None = None
+
+    @field_validator("file_hash")
+    @classmethod
+    def _lower(cls, value: str | None) -> str | None:
+        return value.lower() if value else value
 
 
 class InvestigationRun(cases.CaseStatus):
@@ -92,6 +120,8 @@ def _record_observations(conn: Connection, case_id: str) -> tuple[str, ...]:
     descriptions = {
         "failures": "fallos de inicio de sesión",
         "success_after": "inicios de sesión correctos después de los fallos",
+        "executions": "ejecuciones del archivo con el hash de la alerta",
+        "sigma": "coincidencias de reglas Sigma",
     }
     observed = []
     for entry in ledger.entries(conn, case_id):
@@ -103,7 +133,7 @@ def _record_observations(conn: Connection, case_id: str) -> tuple[str, ...]:
         refs = entry.content["evidence_ids"]
         cited, _ = read_citations(conn, case_id, refs)
         for ref, content in cited.items():
-            count = len(content["events"])
+            count = len(content.get("events", content.get("matches", ())))
             result = cases.review_claim(
                 conn,
                 case_id,
@@ -117,6 +147,32 @@ def _record_observations(conn: Connection, case_id: str) -> tuple[str, ...]:
             if result.status == "validated":
                 observed.append(ref)
     return tuple(observed)
+
+
+def _parser(path: Path) -> str:
+    if path.suffix.lower() not in _WINDOWS_SUFFIXES:
+        return linux_auth.NAME
+    with path.open("rb") as f:
+        found = windows_security.provider(f)
+    return _WINDOWS_PARSERS.get(found or "", windows_security.NAME)
+
+
+def _reputation(
+    conn: Connection, store: ArtifactStore, case_id: str, artifact_id: str, file_hash: str | None
+) -> dict:
+    """Reputación del hash de la alerta en los proveedores activados (SOC_INTEL_PROVIDERS).
+
+    Solo sale el hash, nunca el archivo. Sin proveedores, intel.lookup queda como no
+    disponible y el estado es "unverified".
+    """
+    if file_hash is None:
+        return {"status": "unverified"}
+    cases.run_tool(conn, store, case_id, "ioc.extract", {"artifact_id": artifact_id})
+    run = cases.run_tool(
+        conn, store, case_id, "intel.lookup", {"ioc_ids": [ioc_id("hash", file_hash)]}
+    )
+    results = (run.summary or {}).get("results") or []
+    return {"status": results[0]["status"] if results else "unverified"}
 
 
 def investigate_alert(
@@ -155,13 +211,17 @@ def investigate_alert(
     seen = set()
     for path in logs:
         log = cases.add_artifact(conn, store, case.id, path)
-        parser = windows_security.NAME if path.suffix.lower() == ".evtx" else linux_auth.NAME
+        parser = _parser(path)
         if (log.id, parser) not in seen:
             ingest(conn, store, case.id, log.id, parser)
             seen.add((log.id, parser))
 
     facts = payload | inputs.model_dump(mode="json")
-    result = cases.execute_playbook(conn, store, case.id, builtin_definition("brute-force"), facts)
+    playbook = PLAYBOOKS[inputs.alert_category]
+    if playbook == "malware-hash":
+        # La calcula la aplicación: la alerta no puede traer su propia reputación.
+        facts["reputation"] = _reputation(conn, store, case.id, original.id, inputs.file_hash)
+    result = cases.execute_playbook(conn, store, case.id, builtin_definition(playbook), facts)
     observed = _record_observations(conn, case.id)
     if assess and result.state == State.RECOLECTANDO:
         cases.assess_case(conn, case.id, AssessmentFacts(activity_observed=observed))

@@ -195,6 +195,14 @@ origen y una ventana provista por quien abre la investigación. Con cinco fallos
 inicio de sesión exitoso posterior al quinto fallo dentro de la misma ventana. La coincidencia
 o la criticidad alta del activo generan una recomendación de escalamiento para revisión humana.
 
+[suspicious-powershell v1](../soc_agent/playbooks/suspicious-powershell.yaml) comprueba la
+creación de procesos de Sysmon en el equipo y la ventana, lee los bloques de script 4104 y
+evalúa las reglas Sigma curadas sobre los eventos del caso. [malware-hash
+v1](../soc_agent/playbooks/malware-hash.yaml) busca ejecuciones del hash de la alerta en el
+equipo. La aplicación le aporta la reputación del hash (`intel.lookup`) como dato calculado,
+que la alerta no puede fijar. La presencia del IOC en los eventos del caso cuenta como
+evidencia local para la agregación de §5.4.
+
 Las condiciones se evalúan con un intérprete restringido, sin `eval`. En fuerza bruta,
 un paso inicial comprueba que haya algún inicio de sesión normalizado del equipo dentro de
 la ventana. El resultado indica presencia de registros, con independencia de cuántos fallos
