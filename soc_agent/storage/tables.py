@@ -6,6 +6,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import INET, JSONB
 
 from soc_agent.domain.events import TzSource
+from soc_agent.domain.intel import IntelVerdict
 from soc_agent.domain.models import (
     Classification,
     Confidence,
@@ -175,4 +176,25 @@ event = sa.Table(
     sa.Index("ix_event_case_time", "investigation_id", "time_utc"),
     sa.Index("ix_event_case_user", "investigation_id", "user"),
     sa.Index("ix_event_case_src_ip", "investigation_id", "src_ip"),
+)
+
+# Consultas a proveedores de inteligencia (H3-02): una fila por petición enviada, también
+# las fallidas. Sirve de caché (la última respuesta válida) y de cuenta de la cuota.
+# Global, no por caso: el veredicto sobre un IOC público no depende del caso.
+intel_result = sa.Table(
+    "intel_result",
+    metadata,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("provider", sa.String(64), nullable=False),
+    sa.Column("ioc_kind", sa.String(16), nullable=False),
+    sa.Column("ioc_value", sa.Text, nullable=False),
+    sa.Column("verdict", _enum(IntelVerdict, "intel_verdict"), nullable=False),
+    sa.Column("detections", sa.Integer),
+    sa.Column("total", sa.Integer),
+    sa.Column("reference", sa.Text),
+    sa.Column("error", sa.Text),
+    sa.Column("raw", JSONB, nullable=False),
+    _ts("requested_at"),
+    sa.Index("ix_intel_result_lookup", "provider", "ioc_kind", "ioc_value", "requested_at"),
+    sa.Index("ix_intel_result_quota", "provider", "requested_at"),
 )
