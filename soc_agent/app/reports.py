@@ -2,6 +2,7 @@
 
 import secrets
 from datetime import UTC, datetime
+from pathlib import Path
 
 import sqlalchemy as sa
 from pydantic import AwareDatetime, TypeAdapter, ValidationError
@@ -15,6 +16,7 @@ from soc_agent.domain.findings import FindingResult
 from soc_agent.domain.models import Alert, Artifact, Evidence, LedgerEntry, ToolRun, ToolStatus
 from soc_agent.domain.models import InvestigationState as State
 from soc_agent.evidence import ledger
+from soc_agent.reporting.docx import render_docx
 from soc_agent.reporting.models import (
     AttackMapping,
     Conclusion,
@@ -342,3 +344,16 @@ def export_incident_report_pdf(
     timeline_limit: int = 100,
 ) -> bytes:
     return render_pdf(_exportable_report(conn, case_id, language, confidentiality, timeline_limit))
+
+
+def export_incident_report_docx(
+    conn: Connection,
+    case_id: str,
+    *,
+    language: ReportLanguage = "es",
+    confidentiality: Confidentiality = "internal",
+    timeline_limit: int = 100,
+    template: Path | None = None,
+) -> bytes:
+    report = _exportable_report(conn, case_id, language, confidentiality, timeline_limit)
+    return render_docx(report, template)
