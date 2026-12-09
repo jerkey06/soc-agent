@@ -383,9 +383,10 @@ partida.
 | `VIGIL_SIGNING_KEY` | Clave Ed25519 que firma los casos aprobados |
 | `VIGIL_API_TOKEN` | Token de la API local |
 
-También puedes ponerlas, salvo los secretos, en un `config.toml` de usuario, y guardar los
-secretos en el llavero del sistema con `vigil secret set`. La lista completa y
-el formato del archivo están en la [guía de usuario](docs/guia-usuario.md#2-configuración).
+`vigil init` pregunta lo necesario, comprueba las claves y el modelo, y guarda los ajustes en
+un `config.toml` de usuario y los secretos en el llavero del sistema (`vigil secret set` los
+cambia uno a uno). La lista completa y el formato del archivo están en la
+[guía de usuario](docs/guia-usuario.md#2-configuración).
 
 ## Hoja de ruta
 

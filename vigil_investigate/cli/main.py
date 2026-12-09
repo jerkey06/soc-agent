@@ -33,6 +33,9 @@ from vigil_investigate.app import (
 from vigil_investigate.app import corrections as corrections_app
 from vigil_investigate.app import intel as intel_app
 from vigil_investigate.app import review as review_app
+from vigil_investigate.app import (
+    setup as setup_app,
+)
 from vigil_investigate.app import timeline as timeline_app
 from vigil_investigate.app import verify as verify_app
 from vigil_investigate.branding import DESCRIPTOR, NAME, TAGLINE
@@ -1132,3 +1135,242 @@ def secret_list() -> None:
     """De dónde sale cada secreto (entorno, llavero o archivo), sin mostrar su valor."""
     for name, source in keychain.sources().items():
         console.print(f"{name:24} {source}", markup=False)
+
+
+# --- Asistente de configuración (H6-05) ---
+
+
+def _warn(message: str) -> None:
+    console.print(f"[yellow]Aviso:[/yellow] {message}", highlight=False)
+
+
+def _split(text: str | None) -> list[str] | None:
+    return None if text is None else [part.strip() for part in text.split(",") if part.strip()]
+
+
+def _current(key: str, values: dict[str, object], default: object = None) -> object:
+    """Valor de partida de una pregunta: lo ya elegido, el de la configuración o el defecto."""
+    if key in values:
+        return values[key]
+    raw = get_env(config.KEYS[key])
+    if not raw:
+        return default
+    if key in ("general.internal_domains", "intel.providers"):
+        return _split(raw)
+    if key.startswith("limits."):
+        return int(raw) if raw.isdigit() else default
+    return raw
+
+
+def _ask_secret(name: str, check: bool) -> str | None:
+    """Pide, comprueba y guarda en el llavero una clave. Devuelve la nueva o None si no cambia."""
+    if get_env(name) and not typer.confirm(f"{name} ya está guardada. ¿Cambiarla?", default=False):
+        return None
+    optional = name in setup_app.OPTIONAL_KEYS
+    while True:
+        value = typer.prompt(
+            f"{name} (Enter para omitir)" if optional else name,
+            hide_input=True,
+            default="" if optional else None,
+            show_default=False,
+        ).strip()
+        if not value:
+            return None
+        if check:
+            try:
+                setup_app.check_key(name, value)
+            except ValueError as e:
+                _fail(e)
+                continue
+            except setup_app.Unreachable as e:
+                _warn(f"no se pudo comprobar la clave ({e}); se guarda igual")
+        console.print(f"{name} guardado en el {keychain.store(name, value)}.", markup=False)
+        return value
+
+
+def _models(provider: str, local_url: str | None, api_key: str | None) -> list[str]:
+    try:
+        return setup_app.list_models(provider, local_url, api_key)
+    except setup_app.Unreachable as e:
+        _warn(f"no se pudo leer la lista de modelos ({e}); no se comprueba el nombre")
+        return []
+
+
+def _ask_model(
+    provider: str, local_url: str | None, api_key: str | None, default: object, check: bool
+) -> str:
+    models = _models(provider, local_url, api_key) if check else []
+    if provider == "local" and models:
+        console.print("Modelos del servidor local: " + ", ".join(models), markup=False)
+    if not default:
+        default = models[0] if provider == "local" and models else setup_app.DEFAULT_MODEL
+    while True:
+        model = typer.prompt("Modelo", default=default).strip()
+        try:
+            if models:
+                setup_app.check_model(model, models)
+        except ValueError as e:
+            _fail(e)
+            continue
+        return model
+
+
+def _wizard(values: dict[str, object], fixed: set[str], check: bool) -> None:
+    """Pregunta, en orden, todo lo que no vino en las opciones; escribe en values."""
+
+    def ask(key: str, text: str, default: object, valid=None) -> object:
+        """Repite la pregunta hasta que valid (si hay) acepte la respuesta."""
+        while key not in fixed:
+            # Con Enter, prompt devuelve el defecto tal cual (puede ser un int).
+            answer = str(typer.prompt(text, default=_current(key, values, default)))
+            try:
+                values[key] = valid(answer) if valid else answer.strip()
+                break
+            except ValueError as e:
+                _fail(e)
+        return values[key]
+
+    def choose(key: str, text: str, default: str) -> object:
+        options = config.CHOICES[key]
+
+        def valid(answer: str) -> str:
+            if answer.strip() not in options:
+                raise ValueError(f"elige uno de {', '.join(options)}")
+            return answer.strip()
+
+        return ask(key, f"{text} ({', '.join(options)})", default, valid)
+
+    def positive(answer: str) -> int:
+        if not answer.strip().isdigit() or int(answer) < 1:
+            raise ValueError("escribe un entero mayor que cero")
+        return int(answer)
+
+    console.print(f"[bold]{NAME}[/bold] · configuración. Enter acepta el valor entre corchetes.")
+    choose("general.language", "Idioma", "es")
+    choose("ui.theme", "Apariencia", "auto")
+    provider = choose("llm.provider", "Proveedor del modelo", "openrouter")
+    if provider == "local":
+        ask("llm.local_url", "URL del servidor local", setup_app.DEFAULT_URL)
+        local_url = str(values["llm.local_url"])
+        api_key = get_env("VIGIL_LOCAL_LLM_API_KEY")
+    else:
+        local_url = None
+        api_key = _ask_secret("OPENROUTER_API_KEY", check) or get_env("OPENROUTER_API_KEY")
+    if "llm.model" not in fixed:
+        current = _current("llm.model", values)
+        values["llm.model"] = _ask_model(provider, local_url, api_key, current, check)
+    policy = choose(
+        "general.data_policy",
+        "Política de datos",
+        "local" if provider == "local" else "remote_pseudonymized",
+    )
+    if provider != "local" and policy == "local":
+        _warn("con la política local el modelo remoto no recibirá datos de los casos")
+    ask("general.analyst", "Nombre del analista", getpass.getuser())
+    if "general.internal_domains" not in fixed:
+        domains = _current("general.internal_domains", values, [])
+        text = typer.prompt(
+            "Dominios internos, separados por comas (nunca se consultan fuera)",
+            default=",".join(domains),
+            show_default=bool(domains),
+        )
+        values["general.internal_domains"] = _split(text)
+    if "intel.providers" not in fixed:
+        active = _current("intel.providers", values, [])
+        chosen = []
+        for name, secret in setup_app.INTEL.items():
+            question = f"¿Consultar la reputación de los IOC en {name}? (salen de esta máquina)"
+            if typer.confirm(question, default=name in active):
+                _ask_secret(secret, check)
+                chosen.append(name)
+        values["intel.providers"] = chosen
+    limits = setup_app.default_limits()
+    ask(
+        "limits.max_tool_calls",
+        "Máximo de herramientas por caso",
+        limits.max_tool_calls,
+        positive,
+    )
+    ask("limits.max_tokens", "Máximo de tokens por caso", limits.max_tokens, positive)
+
+
+def _missing_secrets(values: dict[str, object]) -> list[str]:
+    provider = _current("llm.provider", values, "openrouter")
+    needed = [] if provider == "local" else ["OPENROUTER_API_KEY"]
+    intel = _current("intel.providers", values, [])
+    needed += [setup_app.INTEL[n] for n in setup_app.INTEL if n in intel]
+    return [n for n in needed if n not in setup_app.OPTIONAL_KEYS and not get_env(n)]
+
+
+@app.command()
+def init(
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Sin preguntas: solo las opciones y --from-file")
+    ] = False,
+    from_file: Annotated[
+        Path | None,
+        typer.Option("--from-file", help="config.toml de partida", exists=True, dir_okay=False),
+    ] = None,
+    language: Annotated[Literal["es", "en"] | None, typer.Option(help="Idioma")] = None,
+    theme: Annotated[
+        Literal["auto", "dark", "light", "plain"] | None, typer.Option(help="Apariencia")
+    ] = None,
+    provider: Annotated[
+        Literal["openrouter", "local"] | None, typer.Option(help="Proveedor del modelo")
+    ] = None,
+    model: Annotated[str | None, typer.Option(help="p. ej. openai/gpt-4o-mini")] = None,
+    local_url: Annotated[str | None, typer.Option(help="URL del servidor local")] = None,
+    data_policy: Annotated[
+        Literal["local", "remote_pseudonymized", "remote"] | None,
+        typer.Option(help="Política de datos de los casos nuevos"),
+    ] = None,
+    analyst: Annotated[str | None, typer.Option(help="Nombre del analista")] = None,
+    internal_domains: Annotated[str | None, typer.Option(help="Separados por comas")] = None,
+    intel_providers: Annotated[
+        str | None, typer.Option(help="otx, virustotal o ambos; vacío para ninguno")
+    ] = None,
+    max_tool_calls: Annotated[int | None, typer.Option(min=1, help="Por caso")] = None,
+    max_tokens: Annotated[int | None, typer.Option(min=1, help="Por caso")] = None,
+    check: Annotated[
+        bool, typer.Option("--check/--no-check", help="Comprueba claves y modelo en línea")
+    ] = True,
+) -> None:
+    """Configura idioma, apariencia, modelo, claves, política de datos y límites.
+
+    Pregunta lo que no viene en las opciones y lo guarda en config.toml.
+
+    Las claves van al llavero del sistema. Con --yes no pregunta ni pide claves: vigil secret set.
+    """
+    given = {
+        "general.language": language,
+        "ui.theme": theme,
+        "llm.provider": provider,
+        "llm.model": model,
+        "llm.local_url": local_url,
+        "general.data_policy": data_policy,
+        "general.analyst": analyst,
+        "general.internal_domains": _split(internal_domains),
+        "intel.providers": _split(intel_providers),
+        "limits.max_tool_calls": max_tool_calls,
+        "limits.max_tokens": max_tokens,
+    }
+    given = {key: value for key, value in given.items() if value is not None}
+    try:
+        values = config.read(from_file) if from_file else {}
+        values.update(given)
+        if not yes:
+            _wizard(values, set(given), check)
+        elif check and "llm.model" in values:
+            chosen = str(_current("llm.provider", values, "openrouter"))
+            url = _current("llm.local_url", values)
+            secret = "VIGIL_LOCAL_LLM_API_KEY" if chosen == "local" else "OPENROUTER_API_KEY"
+            if found := _models(chosen, url, get_env(secret)):
+                setup_app.check_model(str(values["llm.model"]), found)
+        path = config.save(values)
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(f"Configuración guardada en {path}.", markup=False)
+    for name in _missing_secrets(values):
+        _warn(f"falta {name}: guárdala con vigil secret set {name}")
+    console.print("Listo. Escribe vigil para abrir la sesión.", markup=False)
