@@ -89,12 +89,14 @@ class OpenRouterProvider:
         model: str,
         *,
         timeout_s: float = 120,
+        max_tokens: int | None = None,
         post: Post = _urllib_post,
         url: str = URL,
     ) -> None:
         self.model = model
         self._api_key = api_key
         self._timeout = timeout_s
+        self._max_tokens = max_tokens
         self._post = post
         self._url = url
 
@@ -119,6 +121,8 @@ class OpenRouterProvider:
         response_schema: type[BaseModel] | None = None,
     ) -> LLMResponse:
         body: dict[str, Any] = {"model": self.model, "messages": [_message(m) for m in messages]}
+        if self._max_tokens is not None:
+            body["max_tokens"] = self._max_tokens
         if tools:
             body["tools"] = [{"type": "function", "function": t.model_dump()} for t in tools]
         if response_schema is not None:

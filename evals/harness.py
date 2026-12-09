@@ -167,9 +167,11 @@ def _choose_observations(
         Message(
             role="system",
             content=(
-                "Selecciona los pasos con observaciones respaldadas "
-                "por registros. Devuelve en steps todos los pasos disponibles con un "
-                "recuento positivo, o una lista vacía si no hay ninguno."
+                "Recibes un objeto JSON que asocia cada paso con un recuento de evidencias "
+                "ya verificadas. Copia literalmente en steps todas las claves cuyo valor sea "
+                "mayor que cero. Excluye las claves con valor cero. Por ejemplo, para "
+                '{"paso_a":2,"paso_b":0} devuelve {"steps":["paso_a"]}. '
+                'Si todos los valores son cero, devuelve {"steps":[]}.'
             ),
         ),
         Message(
@@ -183,7 +185,7 @@ def _choose_observations(
             conn,
             provider,
             case_id,
-            "eval-observations-v2",
+            "eval-observations-v3",
             messages,
             response_schema=ObservationSelection,
         )

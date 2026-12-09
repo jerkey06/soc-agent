@@ -9,7 +9,7 @@ from soc_agent.llm.openrouter import OpenRouterProvider
 PROVIDERS = ("openrouter", "local")
 
 
-def provider_from_env(model: str | None = None) -> LLMProvider:
+def provider_from_env(model: str | None = None, *, max_tokens: int | None = None) -> LLMProvider:
     """SOC_LLM_PROVIDER (openrouter por defecto), SOC_LLM_MODEL y la clave del proveedor.
 
     Con "local": SOC_LOCAL_LLM_URL (Ollama en loopback por defecto) y, si el servidor la
@@ -24,6 +24,7 @@ def provider_from_env(model: str | None = None) -> LLMProvider:
                 model,
                 url=os.environ.get("SOC_LOCAL_LLM_URL") or DEFAULT_URL,
                 api_key=os.environ.get("SOC_LOCAL_LLM_API_KEY"),
+                max_tokens=max_tokens,
             )
         except ValueError as e:
             raise LLMError(str(e)) from None
@@ -31,5 +32,5 @@ def provider_from_env(model: str | None = None) -> LLMProvider:
         key = os.environ.get("OPENROUTER_API_KEY")
         if not key:
             raise LLMError("Falta OPENROUTER_API_KEY")
-        return OpenRouterProvider(key, model)
+        return OpenRouterProvider(key, model, max_tokens=max_tokens)
     raise LLMError(f"Proveedor no soportado: {name} (disponibles: {', '.join(PROVIDERS)})")

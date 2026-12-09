@@ -21,9 +21,17 @@ def main() -> int:
     parser.add_argument("--repeat", type=int, choices=range(1, 21), default=3, metavar="1..20")
     parser.add_argument("--live", action="store_true", help="Usa el proveedor LLM configurado")
     parser.add_argument("--model", help="Modelo del proveedor para esta evaluación")
+    parser.add_argument(
+        "--max-output-tokens",
+        type=int,
+        default=96,
+        help="Límite de salida por llamada en modo --live (96 por defecto)",
+    )
     args = parser.parse_args()
     if args.model and not args.live:
         parser.error("--model requiere --live")
+    if args.max_output_tokens < 1:
+        parser.error("--max-output-tokens debe ser positivo")
     try:
         scenarios = [
             Scenario.load(path)
@@ -35,7 +43,9 @@ def main() -> int:
         if not scenarios:
             raise ValueError("No se encontraron escenarios")
         database_url = required_env("SOC_DATABASE_URL")
-        provider = provider_from_env(args.model) if args.live else None
+        provider = (
+            provider_from_env(args.model, max_tokens=args.max_output_tokens) if args.live else None
+        )
     except (ValueError, RuntimeError, OSError, yaml.YAMLError) as exc:
         print(f"Error de configuración. {exc}", file=sys.stderr)
         return 2
