@@ -82,4 +82,4 @@ def test_cli_reports_a_broken_config(tmp_path, monkeypatch):
     monkeypatch.setenv("SOC_CONFIG_FILE", _write(tmp_path, "[llm\n")["SOC_CONFIG_FILE"])
     res = CliRunner().invoke(app, ["playbooks", "list"])
     assert res.exit_code == 2
-    assert "TOML no válido" in res.output
+    assert "TOML no válido" in " ".join(res.output.split())  # Rich parte la línea a 80 columnas
