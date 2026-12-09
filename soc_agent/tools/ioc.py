@@ -13,16 +13,14 @@ import hashlib
 import re
 from collections.abc import Iterator
 from ipaddress import ip_address
-from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from soc_agent.domain.intel import IocKind
 from soc_agent.tools.artifact import HEAD, _detect
 from soc_agent.tools.contract import ToolContext, ToolOutput, ToolSpec
 from soc_agent.tools.logs.query import QueryIn
-
-IocKind = Literal["ip", "domain", "url", "hash", "email"]
 
 MAX_BYTES = 64 * 1024 * 1024  # texto analizado por artefacto
 MAX_LINE = 64 * 1024  # una línea más larga se analiza solo hasta aquí
