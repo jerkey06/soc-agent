@@ -1,4 +1,4 @@
-"""Prueba el ejecutor real desde el contenedor de aplicación."""
+"""Genera las capturas sintéticas y prueba el ejecutor real de TShark."""
 
 import io
 import ipaddress
@@ -6,6 +6,7 @@ import json
 import struct
 import subprocess
 import time
+from argparse import ArgumentParser
 from base64 import b64decode
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -129,33 +130,41 @@ def capture_frames() -> list[bytes]:
     ]
 
 
-def heuristic_frames() -> list[bytes]:
+def signal_frames() -> list[bytes]:
     local = "10.0.0.10"
     frames = [tcp(local, _SERVER, 45100 + i, 4443, b"", flags=2) for i in range(5)]
     label = b"abcdefghijklmnopqrstuvwxyz0123456789"
     question = bytes([len(label)]) + label + b"\x07example\x00" + struct.pack("!HH", 1, 1)
     query = struct.pack("!6H", 2, 0x0100, 1, 0, 0, 0) + question
     frames.append(udp(local, _SERVER, 45000, 53, query))
-    payload = bytes(60_000)
-    frames.extend(
-        tcp(local, "203.0.113.20", 45200, 42451, payload, sequence=i * len(payload) + 1)
-        for i in range(175)
-    )
     return frames
 
 
-def check_heuristics(analysis: CaptureAnalysis, frames: list[bytes]) -> None:
+def volume_frames() -> list[bytes]:
+    payload = bytes(60_000)
+    return [
+        tcp("10.0.0.10", "203.0.113.20", 45200, 42451, payload, sequence=i * len(payload) + 1)
+        for i in range(175)
+    ]
+
+
+def check_signals(analysis: CaptureAnalysis) -> None:
     assert not analysis.limited
     assert analysis.encrypted_payload_inspected is False
-    findings = {finding.kind: finding for finding in analysis.findings}
-    assert set(findings) == {"beaconing", "anomalous_dns", "unusual_port", "outbound_volume"}
+    findings = {
+        finding.kind: finding for finding in analysis.findings if finding.kind != "outbound_volume"
+    }
+    assert set(findings) == {"beaconing", "anomalous_dns", "unusual_port"}
     beacon = findings["beaconing"]
     assert beacon.packets == [1, 2, 3, 4, 5] and beacon.period_ms == 1000
     assert findings["unusual_port"].destination_port == 4443
     assert findings["anomalous_dns"].packets == [6]
-    volume = findings["outbound_volume"]
-    assert volume.bytes_out == sum(map(len, frames[6:]))
-    assert volume.packets == [7, len(frames)]
+
+
+def check_volume(analysis: CaptureAnalysis, signal_count: int, bulk: list[bytes]) -> None:
+    (volume,) = (item for item in analysis.findings if item.kind == "outbound_volume")
+    assert volume.bytes_out == sum(map(len, bulk))
+    assert volume.packets == [signal_count + 1, signal_count + len(bulk)]
 
 
 def check_fields(analysis: CaptureAnalysis) -> None:
@@ -187,22 +196,22 @@ def check_fields(analysis: CaptureAnalysis) -> None:
     assert tls_server.certificate_sha256 == [_CERTIFICATE_SHA256]
 
 
-def check_cli(frames: list[bytes], heuristics: list[bytes]) -> None:
+def check_cli(fixtures: Path, binary: bytes) -> None:
     with TemporaryDirectory() as temp:
-        path = Path(temp)
+        truncated = Path(temp) / "truncated.pcap"
+        truncated.write_bytes(binary[:-1])
+        oversize = Path(temp) / "oversize.pcap"
+        with oversize.open("wb") as stream:
+            stream.truncate(MAX_CAPTURE_BYTES + 1)
+
         experiments = (
-            ("capture.pcap", pcap(frames), "ok"),
-            ("capture.pcapng", pcapng(heuristics), "ok"),
-            ("truncated.pcap", pcap(frames)[:-1], "invalid_capture"),
-            ("oversize.pcap", None, "too_large"),
+            (fixtures / "protocols.pcap", "ok", check_fields),
+            (fixtures / "heuristics.pcapng", "ok", check_signals),
+            (truncated, "invalid_capture", None),
+            (oversize, "too_large", None),
         )
-        for filename, data, status in experiments:
-            sample = path / filename
-            if data is None:
-                with sample.open("wb") as stream:
-                    stream.truncate(MAX_CAPTURE_BYTES + 1)
-            else:
-                sample.write_bytes(data)
+        for sample, status, check in experiments:
+            original_size = sample.stat().st_size
             process = subprocess.run(
                 ["soc", "analyze", str(sample), "--json"],
                 capture_output=True,
@@ -213,29 +222,35 @@ def check_cli(frames: list[bytes], heuristics: list[bytes]) -> None:
             assert process.returncode == (0 if status == "ok" else 1), process.stderr
             report = json.loads(process.stdout)
             assert report["status"] == status
-            if status == "ok":
-                analysis = CaptureAnalysis.model_validate(report["analysis"])
-                if filename.endswith(".pcapng"):
-                    assert report["packets"] == len(heuristics)
-                    check_heuristics(analysis, heuristics)
-                else:
-                    assert report["packets"] == len(frames)
-                    check_fields(analysis)
-            assert sample.stat().st_size == (
-                len(data) if data is not None else MAX_CAPTURE_BYTES + 1
-            )
-            print("soc analyze", filename, status)
+            if check is not None:
+                assert report["packets"] == 6
+                check(CaptureAnalysis.model_validate(report["analysis"]))
+            assert sample.stat().st_size == original_size
+            print("soc analyze", sample.name, status)
 
 
-def main() -> None:
-    queue = PcapQueue()
+def fixture_data() -> dict[str, bytes]:
     frames = capture_frames()
-    good = CaptureResult(CaptureStatus.OK, len(frames))
-    binary = pcap(frames)
+    return {
+        "protocols.pcap": pcap(frames),
+        "protocols.pcapng": pcapng(frames),
+        "heuristics.pcapng": pcapng(signal_frames()),
+    }
+
+
+def main(fixtures: Path) -> None:
+    captures = {}
+    for name, expected in fixture_data().items():
+        captures[name] = (fixtures / name).read_bytes()
+        assert captures[name] == expected, f"{name}: regenera con --write-fixtures"
+
+    queue = PcapQueue()
+    good = CaptureResult(CaptureStatus.OK, len(capture_frames()))
+    binary = captures["protocols.pcap"]
     experiments = (
         ("PCAP", binary, good),
         ("PCAP truncado", binary[:-1], CaptureResult(CaptureStatus.INVALID_CAPTURE)),
-        ("PCAPNG", pcapng(frames), good),
+        ("PCAPNG", captures["protocols.pcapng"], good),
     )
     for label, capture, expected in experiments:
         job = queue.submit(io.BytesIO(capture))
@@ -244,13 +259,15 @@ def main() -> None:
             assert result.analysis is not None
             check_fields(result.analysis)
 
-    frames = heuristic_frames()
+    signals, bulk = signal_frames(), volume_frames()
+    frames = signals + bulk
     expected = CaptureResult(CaptureStatus.OK, len(frames))
     for label, encode in (("Heurísticas PCAP", pcap), ("Heurísticas PCAPNG", pcapng)):
         job = queue.submit(io.BytesIO(encode(frames)))
         result = check_result(queue, job, label, expected)
         assert result.analysis is not None
-        check_heuristics(result.analysis, frames)
+        check_signals(result.analysis)
+        check_volume(result.analysis, len(signals), bulk)
 
     # Publica un archivo disperso para probar el límite real del worker sin copiar 500 MB.
     with TemporaryDirectory(dir=queue.inbox) as stage:
@@ -260,7 +277,7 @@ def main() -> None:
         job = f"{time.time_ns():020d}-{uuid4().hex}"
         source.replace(queue.inbox / f"{job}.pcap")
     check_result(queue, job, "PCAP fuera de límite", CaptureResult(CaptureStatus.TOO_LARGE))
-    check_cli(capture_frames(), frames)
+    check_cli(fixtures, binary)
 
 
 def check_result(queue: PcapQueue, job: str, label: str, expected: CaptureResult) -> CaptureResult:
@@ -279,4 +296,13 @@ def check_result(queue: PcapQueue, job: str, label: str, expected: CaptureResult
 
 
 if __name__ == "__main__":
-    main()
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--fixtures", type=Path, default=Path("tests/fixtures/pcap"))
+    parser.add_argument("--write-fixtures", action="store_true")
+    args = parser.parse_args()
+    if args.write_fixtures:
+        args.fixtures.mkdir(parents=True, exist_ok=True)
+        for name, capture in fixture_data().items():
+            (args.fixtures / name).write_bytes(capture)
+    else:
+        main(args.fixtures)

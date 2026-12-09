@@ -1,2 +1,5 @@
 # Los scripts que corren dentro de los contenedores necesitan LF también en Windows.
 *.sh text eol=lf
+
+*.pcap binary
+*.pcapng binary
