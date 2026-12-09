@@ -42,7 +42,8 @@ puede reescribir la historia de un caso.
 
 ## 2. Configuración
 
-Todo se configura con variables de entorno. Solo son obligatorias las dos primeras.
+Todo se configura con variables de entorno o, salvo los secretos, con el [archivo de
+configuración](#archivo-de-configuración). Solo son obligatorias las dos primeras.
 
 | Variable | Para qué |
 | --- | --- |
@@ -62,6 +63,53 @@ Todo se configura con variables de entorno. Solo son obligatorias las dos primer
 | `SOC_LOG_LEVEL`, `SOC_LOG_FILE` | Logs estructurados (WARNING y stderr por omisión) |
 
 Las claves de API nunca se guardan en la base ni aparecen en los logs.
+
+### Archivo de configuración
+
+Los ajustes que no son secretos también pueden ir en un archivo TOML, para no repetir las
+variables en cada terminal. `soc` lo busca en:
+
+| Sistema | Ruta |
+| --- | --- |
+| Windows | `%APPDATA%\soc-agent\config.toml` |
+| macOS | `~/Library/Application Support/soc-agent/config.toml` |
+| Linux | `$XDG_CONFIG_HOME/soc-agent/config.toml` (por omisión `~/.config/…`) |
+
+`SOC_CONFIG_FILE` apunta a otro archivo. Una variable de entorno con valor gana siempre al
+archivo; una vacía cuenta como no definida. Así, el `.env` de Docker Compose sigue mandando.
+
+```toml
+[general]
+analyst = "ana"
+artifact_dir = "~/soc/artefactos"
+data_policy = "local"
+internal_domains = ["acme.local", "corp.acme.com"]
+
+[llm]
+provider = "openrouter"
+model = "openai/gpt-4o-mini"
+# local_url = "http://127.0.0.1:11434/v1"
+
+[intel]
+providers = ["otx"]
+
+[limits]
+max_tool_calls = 30
+max_tokens = 200000
+
+[signing]
+# key = "~/soc/firma.pem"
+# public_key = "~/soc/firma.pub.pem"
+
+[logs]
+level = "WARNING"
+# file = "~/soc/soc.log"
+```
+
+Una clave desconocida o con un tipo erróneo detiene `soc` con el motivo. Los secretos
+(`SOC_DATABASE_URL`, `SOC_API_TOKEN`, `OPENROUTER_API_KEY`, `SOC_LOCAL_LLM_API_KEY`,
+`OTX_API_KEY`, `VIRUSTOTAL_API_KEY`) no se aceptan en el archivo: siguen en el entorno o en
+`.env`.
 
 **Privacidad.** Con `local`, ningún dato del caso sale de la máquina. `remote_pseudonymized`
 sustituye usuarios, equipos, correos, IP y dominios internos por seudónimos antes de enviar
