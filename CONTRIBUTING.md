@@ -1,5 +1,8 @@
 # Cómo contribuir
 
+Para usar el producto, lee la [guía de usuario](docs/guia-usuario.md). Para añadir parsers,
+proveedores, herramientas o playbooks, lee la [guía de extensión](docs/extension.md).
+
 El diseño y el plan están en [`docs/`](docs/): [PRD](docs/prd.md), [diseño técnico](docs/diseno-tecnico.md) y [plan de desarrollo](docs/plan-desarrollo.md). Cada tarea del plan es una issue con su ID (por ejemplo `H1-04`).
 
 ## Entorno

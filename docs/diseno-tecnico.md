@@ -395,7 +395,7 @@ SOC Agent se publicará como código abierto, con licencia Apache-2.0 propuesta:
 | [Reglas de SigmaHQ](https://github.com/SigmaHQ/Detection-Rule-License) | DRL 1.1 | Mostrar el autor de la regla, también en cada coincidencia y reporte |
 | [MITRE ATT&CK](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/) | Uso gratuito, incluso comercial | Incluir el aviso de copyright y la licencia de MITRE |
 
-Esta tabla no es asesoría legal y debe revisarse antes del primer lanzamiento.
+Esta tabla no es asesoría legal y debe revisarse antes del primer lanzamiento. La revisión del H5-12 está en [licencias-terceros.md](licencias-terceros.md).
 
 Implicaciones de diseño:
 
