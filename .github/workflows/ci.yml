@@ -78,7 +78,9 @@ jobs:
           test "$(docker inspect --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}' "$worker")" = '["ALL"] ["no-new-privileges:true"]'
           docker inspect --format '{{json .Mounts}}' "$worker" |
             python3 -c 'import json, sys; assert {m["Destination"]: m["RW"] for m in json.load(sys.stdin)} == {"/home/soc/pcap/inbox": False, "/home/soc/pcap/outbox": True}'
-          docker compose --profile pcap run --rm --no-deps -T app python - < scripts/check_pcap_worker.py
+          docker compose --profile pcap run --rm --no-deps -T \
+            -v "$PWD/tests/fixtures/pcap:/fixtures:ro" \
+            app python - --fixtures /fixtures < scripts/check_pcap_worker.py
       - if: always()
         run: docker compose --profile pcap down -v
 

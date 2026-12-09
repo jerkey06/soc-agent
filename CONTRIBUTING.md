@@ -190,12 +190,26 @@ el error en stderr y devuelve el código 2.
 ### Ejecutor aislado de capturas
 
 Activa el perfil `pcap` de Compose para arrancar el ejecutor de TShark.
-La comprobación usa capturas sintéticas desde el contenedor de aplicación.
-Cubre PCAP, PCAPNG, una captura truncada y un archivo que supera el límite.
+Las muestras se versionan en `tests/fixtures/pcap`. La prueba comprueba sus
+bytes y analiza las capturas que están en el repositorio.
+
+| Archivo | Contenido |
+|---|---|
+| `protocols.pcap` | Seis tramas de DNS, HTTP y metadatos TLS. |
+| `protocols.pcapng` | Las mismas seis tramas en formato PCAPNG. |
+| `heuristics.pcapng` | Seis tramas con periodicidad, un puerto inusual y una consulta DNS de alta entropía. |
+
+Para regenerarlas desde la raíz del repositorio con el entorno Python del
+proyecto, ejecuta `python -m scripts.check_pcap_worker --write-fixtures`.
+El generador usa `struct` para escribir los paquetes y los archivos. La prueba
+construye aparte el caso de volumen alto, la captura truncada y el archivo
+disperso mayor de 500 MB.
 
 ```bash
 docker compose --profile pcap up -d --build tshark
-docker compose --profile pcap run --rm --build --no-deps -T app python - < scripts/check_pcap_worker.py
+docker compose --profile pcap run --rm --build --no-deps -T \
+  -v "$PWD/tests/fixtures/pcap:/fixtures:ro" \
+  app python - --fixtures /fixtures < scripts/check_pcap_worker.py
 ```
 
 `PcapQueue.submit(stream)` copia a la cola un original del caso que el
