@@ -5,3 +5,12 @@ This product includes detection rules from SigmaHQ (https://github.com/SigmaHQ/s
 licensed under the Detection Rule License (DRL) 1.1
 (https://github.com/SigmaHQ/Detection-Rule-License). The rules, their authors and the license
 text are in soc_agent/tools/sigma/rules/.
+
+Reports may include identifiers and names from MITRE ATT&CK(R). No ATT&CK data is bundled;
+users load the official STIX bundle themselves.
+(c) The MITRE Corporation. This work is reproduced and distributed with the permission of
+The MITRE Corporation. ATT&CK terms of use: https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
+
+The optional packet-capture sandbox image (docker/tshark.Dockerfile) installs TShark from
+Debian packages, licensed under GPL-2.0-or-later. It runs as a separate process and is not
+linked with SOC Agent. See docs/licencias-terceros.md.
