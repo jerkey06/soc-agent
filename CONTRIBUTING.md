@@ -84,6 +84,13 @@ Lo que se escribe sale al proveedor: solo datos sintéticos. Dentro de un caso, 
   - Solo se consultan valores; nunca se envía un archivo.
 - Lo consultado sale a un servicio externo: solo IOC sintéticos o públicos en desarrollo.
 
+**MITRE ATT&CK:** el bundle STIX oficial no se incluye en el repositorio. Descárgalo de [attack-stix-data](https://github.com/mitre-attack/attack-stix-data) y cárgalo con `soc attack load enterprise-attack-20.1.json`; `soc attack list` muestra las versiones cargadas. Su uso está sujeto a los [términos de MITRE](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
+- Un catálogo cargado no se reemplaza: la misma versión desde otro archivo se rechaza.
+- El caso fija la versión más reciente al primer mapeo y no la cambia después; queda en el ledger con el sha256 del archivo.
+- Las tácticas salen del bundle, nunca de una lista escrita a mano.
+- Un ID inexistente, obsoleto o revocado en la versión del caso se rechaza.
+- Estados del mapeo: `proposed` (sin evidencias), `supported` (con evidencias del caso) y `confirmed` (solo un analista, y solo si está respaldado).
+
 **Límites por investigación:** `SOC_MAX_TOOL_CALLS` (30 por defecto) y `SOC_MAX_TOKENS` (200000 por defecto, entrada y salida de todo el caso). Se cuentan desde el ledger.
 - Las llamadas a herramientas rechazadas también cuentan.
 - Al agotarse un límite, la llamada no se hace y el caso pasa a `ESPERANDO_ANALISTA` con el motivo, si está planificando o recolectando.

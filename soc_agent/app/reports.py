@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, TypeAdapter, ValidationError
 from sqlalchemy.engine import Connection
 
 from soc_agent.app.timeline import case_timeline
-from soc_agent.core import states
+from soc_agent.core import attack, states
 from soc_agent.core.playbook_runner import PlaybookResult
 from soc_agent.domain.assessment import AssessmentFacts, AssessmentResult
 from soc_agent.domain.findings import FindingResult
@@ -16,6 +16,7 @@ from soc_agent.domain.models import Alert, Artifact, Evidence, LedgerEntry, Tool
 from soc_agent.domain.models import InvestigationState as State
 from soc_agent.evidence import ledger
 from soc_agent.reporting.models import (
+    AttackMapping,
     Conclusion,
     Confidentiality,
     DocumentInformation,
@@ -257,7 +258,17 @@ def build_incident_report(
         ),
         affected_assets=[],
         indicators_of_compromise=[],
-        mitre_attack_mapping=[],
+        mitre_attack_mapping=[
+            AttackMapping(
+                technique_id=m.technique_id,
+                tactic=m.tactic_id,
+                justification=m.justification,
+                evidence_ids=m.evidence_ids,
+                attack_version=m.attack_version,
+                status=m.status.value,
+            )
+            for m in attack.mappings(conn, case_id)
+        ],
         investigation_timeline=QueryPage(events=timeline.events, next_cursor=timeline.next_cursor),
         investigation_findings=findings,
         evidence=report_evidence,

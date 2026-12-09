@@ -17,6 +17,7 @@ from rich.table import Table
 from rich.text import Text
 
 from soc_agent import observability
+from soc_agent.app import attack as attack_app_uc
 from soc_agent.app import cases, investigations, models, reports, workspace
 from soc_agent.app import intel as intel_app
 from soc_agent.app import timeline as timeline_app
@@ -26,6 +27,8 @@ from soc_agent.domain.models import DataPolicy
 app = typer.Typer(add_completion=False)
 playbooks_app = typer.Typer(help="Procedimientos de investigación disponibles.")
 app.add_typer(playbooks_app, name="playbooks")
+attack_app = typer.Typer(help="Catálogo MITRE ATT&CK versionado.")
+app.add_typer(attack_app, name="attack")
 console = Console()
 
 ERRORS = (LookupError, RuntimeError, ValueError, OSError)
@@ -380,6 +383,52 @@ def report(
         typer.echo(f"Error al exportar el informe. {e}", err=True)
         raise typer.Exit(2) from None
     typer.echo(data, nl=False)
+
+
+@attack_app.command("load")
+def attack_load(
+    path: Annotated[
+        Path, typer.Argument(help="Bundle STIX oficial, p. ej. enterprise-attack-20.1.json")
+    ],
+    version: Annotated[
+        str | None, typer.Option(help="Versión, solo si el bundle no la declara")
+    ] = None,
+) -> None:
+    """Carga un catálogo ATT&CK. Una versión cargada no se reemplaza."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                catalog, new = attack_app_uc.load_catalog(conn, path.expanduser(), version)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    retired = sum(t.deprecated or t.revoked for t in catalog.techniques)
+    state = "cargado" if new else "ya estaba cargado"
+    console.print(
+        f"{catalog.name} {catalog.version} {state}: {len(catalog.techniques)} técnicas "
+        f"({retired} obsoletas o revocadas), {len(catalog.tactics)} tácticas.",
+        markup=False,
+    )
+    console.print(f"sha256 {catalog.sha256}", highlight=False)
+
+
+@attack_app.command("list")
+def attack_list() -> None:
+    """Versiones de ATT&CK cargadas; los casos nuevos fijan la más reciente."""
+    try:
+        ws = workspace.Workspace.from_env()
+        try:
+            with ws.transaction() as conn:
+                loaded = attack_app_uc.versions(conn)
+        finally:
+            ws.close()
+    except ERRORS as e:
+        _fail(e)
+        raise typer.Exit(2) from None
+    console.print(", ".join(loaded) if loaded else "No hay catálogos cargados: usa soc attack load")
 
 
 @playbooks_app.command("list")

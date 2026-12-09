@@ -81,6 +81,8 @@ class AttackMapping(_Section):
     tactic: str | None = None
     justification: str
     evidence_ids: tuple[EvidenceID, ...] = ()
+    attack_version: str | None = None
+    status: str | None = None  # proposed, supported o confirmed (core.attack)
 
 
 class InvestigationFinding(Claim):

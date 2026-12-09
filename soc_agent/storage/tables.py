@@ -5,6 +5,7 @@ from enum import StrEnum
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import INET, JSONB
 
+from soc_agent.domain.attack import MappingStatus
 from soc_agent.domain.events import TzSource
 from soc_agent.domain.intel import IntelVerdict
 from soc_agent.domain.models import (
@@ -69,6 +70,8 @@ investigation = sa.Table(
         nullable=False,
         server_default=DataPolicy.LOCAL.value,  # lo seguro: nada sale sin autorización
     ),
+    # Versión de ATT&CK fijada al primer mapeo de técnicas; no cambia después.
+    sa.Column("attack_version", sa.ForeignKey("attack_catalog.version")),
     _ts("created_at"),
     _ts("updated_at"),
 )
@@ -197,4 +200,58 @@ intel_result = sa.Table(
     _ts("requested_at"),
     sa.Index("ix_intel_result_lookup", "provider", "ioc_kind", "ioc_value", "requested_at"),
     sa.Index("ix_intel_result_quota", "provider", "requested_at"),
+)
+
+# --- MITRE ATT&CK (H3-08). Un catálogo cargado no se corrige: soc_app solo inserta. ---
+
+attack_catalog = sa.Table(
+    "attack_catalog",
+    metadata,
+    sa.Column("version", sa.String(16), primary_key=True),
+    sa.Column("name", sa.String(128), nullable=False),
+    sa.Column("sha256", sa.CHAR(64), nullable=False),
+    _ts("loaded_at"),
+)
+
+attack_tactic = sa.Table(
+    "attack_tactic",
+    metadata,
+    sa.Column("version", sa.ForeignKey("attack_catalog.version"), primary_key=True),
+    sa.Column("tactic_id", sa.String(8), primary_key=True),
+    sa.Column("shortname", sa.String(64), nullable=False),
+    sa.Column("name", sa.Text, nullable=False),
+)
+
+attack_technique = sa.Table(
+    "attack_technique",
+    metadata,
+    sa.Column("version", sa.ForeignKey("attack_catalog.version"), primary_key=True),
+    sa.Column("technique_id", sa.String(16), primary_key=True),
+    sa.Column("name", sa.Text, nullable=False),
+    sa.Column("tactics", JSONB, nullable=False),
+    sa.Column("is_subtechnique", sa.Boolean, nullable=False),
+    sa.Column("deprecated", sa.Boolean, nullable=False),
+    sa.Column("revoked", sa.Boolean, nullable=False),
+    sa.Column("url", sa.Text),
+)
+
+technique_mapping = sa.Table(
+    "technique_mapping",
+    metadata,
+    sa.Column("id", sa.String(32), primary_key=True),
+    _case_fk(),
+    sa.Column("attack_version", sa.String(16), nullable=False),
+    sa.Column("technique_id", sa.String(16), nullable=False),
+    sa.Column("tactic_id", sa.String(8)),
+    sa.Column("justification", sa.Text, nullable=False),
+    sa.Column("evidence_ids", JSONB, nullable=False),
+    sa.Column("status", _enum(MappingStatus, "mapping_status"), nullable=False),
+    sa.Column("proposed_by", sa.String(128), nullable=False),
+    sa.Column("confirmed_by", sa.String(128)),
+    _ts("created_at"),
+    _ts("updated_at"),
+    sa.ForeignKeyConstraint(
+        ["attack_version", "technique_id"],
+        ["attack_technique.version", "attack_technique.technique_id"],
+    ),
 )

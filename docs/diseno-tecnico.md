@@ -263,7 +263,8 @@ más, un cursor para continuar en `soc timeline`.
 La exportación valida el borrador antes de serializarlo. Para revisar un borrador
 editado, la aplicación reconstruye la referencia desde los registros vigentes del
 caso. Si hay mapeos ATT&CK, la exportación requiere un catálogo con versión fijada
-para el caso. La carga de ese catálogo corresponde a H3-08.
+para el caso: el borrador lleva los mapeos del caso y la validación bloquea cualquier otro
+(técnica, táctica, versión o estado distintos).
 
 ## 8. CLI y API
 
